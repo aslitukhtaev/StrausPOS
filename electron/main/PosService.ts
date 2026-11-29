@@ -2061,6 +2061,7 @@ export class PosService implements PosApi {
       waiterPayouts: x.cashDrawer.waiterPayouts,
       kitchenPayouts: x.cashDrawer.kitchenPayouts,
       debtCollected: x.cashDrawer.debtCollected,
+      debtPaidTotal: x.debtPayments.cash + x.debtPayments.card + x.debtPayments.terminal,
       voidedCount: x.voided.count,
       refunds: x.voided.refund,
       expectedCash: x.cashDrawer.expected
@@ -2895,14 +2896,29 @@ export class PosService implements PosApi {
       'SELECT method, SUM(amount) AS a FROM debt_payments WHERE at>=? AND at<? GROUP BY method',
       [from, to]
     )) if (d.method in report.debtPayments) report.debtPayments[d.method] += d.a ?? 0
-    report.debtCollections = this.db
-      .all<{ at: number; method: DebtPayMethod; amount: number; created_at: number; name: string | null; customer_name: string }>(
-        `SELECT dp.at, dp.method, dp.amount, d.created_at, dr.name AS name, d.customer_name
-         FROM debt_payments dp JOIN debts d ON d.id=dp.debt_id LEFT JOIN debtors dr ON dr.id=d.debtor_id
-         WHERE dp.at>=? AND dp.at<? ORDER BY dp.at DESC, dp.id DESC`,
-        [from, to]
-      )
-      .map((r) => ({ at: r.at, debtorName: r.name ?? r.customer_name, debtDate: r.created_at, method: r.method, amount: r.amount }))
+    const collected = this.db.all<{
+      at: number; method: DebtPayMethod; amount: number; created_at: number; session_id: number | null; name: string | null; customer_name: string
+    }>(
+      `SELECT dp.at, dp.method, dp.amount, d.created_at, d.session_id, dr.name AS name, d.customer_name
+       FROM debt_payments dp JOIN debts d ON d.id=dp.debt_id LEFT JOIN debtors dr ON dr.id=d.debtor_id
+       WHERE dp.at>=? AND dp.at<? ORDER BY dp.at DESC, dp.id DESC`,
+      [from, to]
+    )
+    report.debtCollections = collected.map((r) => ({ at: r.at, debtorName: r.name ?? r.customer_name, debtDate: r.created_at, method: r.method, amount: r.amount }))
+    // Kassadagi naqd hisobi uchun: faqat savdo paytidagi naqd (qarz undirilgani alohida qo'shiladi)
+    const cashSales = report.byMethod.cash
+    // Qarz to'lovlari ham tushum (filtrsiz hisobotda): har biri o'z to'lov usuliga qo'shiladi
+    if (!fMethod && !isInt(filter?.roomId) && !isInt(filter?.cashierId)) {
+      for (const m of DEBT_PAY_METHODS) report.byMethod[m] += report.debtPayments[m]
+      // Jami tushumga — shu davr savdosida hali sanalmagan qarzlar to'lovi (aks holda bitta pul ikki marta sanaladi)
+      const counted = new Set(ids)
+      for (const r of collected) {
+        if (r.session_id != null && counted.has(r.session_id)) continue
+        report.total += r.amount
+        const day = localDay(r.at)
+        byDay.set(day, (byDay.get(day) ?? 0) + r.amount)
+      }
+    }
     const vs = this.db.all<{ id: number; void_refund: number }>('SELECT id, void_refund FROM sessions WHERE voided_at>=? AND voided_at<?', [from, to])
     report.voided.count = vs.length
     report.voided.refund = vs.reduce((a, r) => a + r.void_refund, 0)
@@ -2913,7 +2929,7 @@ export class PosService implements PosApi {
       : 0
     const sum1 = (sql: string): number => this.db.get<{ a: number | null }>(sql, [from, to])?.a ?? 0
     const cd = report.cashDrawer
-    cd.sales = report.byMethod.cash
+    cd.sales = cashSales
     cd.debtCollected = report.debtPayments.cash
     cd.refunds = report.voided.cashRefund
     cd.expenses = sum1('SELECT SUM(amount) AS a FROM expenses WHERE created_at>=? AND created_at<?')

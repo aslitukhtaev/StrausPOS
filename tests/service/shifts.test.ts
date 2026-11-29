@@ -66,6 +66,56 @@ describe('smena (kassir sessiyasi)', () => {
     expect(HOUR).toBeGreaterThan(0)
   })
 
+  it('eski qarz to‘lovi: o‘z to‘lov turiga va jami tushumga qo‘shiladi; kassaga faqat naqdi', async () => {
+    const { svc, rooms, clock } = await setup()
+    // 1-smena: Sauna 2 — 60 000 va Sauna 1 — 50 000 qarzga
+    const a = await svc.sessions.open(rooms.s2, 1, 60)
+    await svc.checkout.pay(a.session.id, [{ method: 'debt', amount: 60_000 }], { name: 'Ali', phone: '901112233' })
+    clock.advanceMin(90)
+    await svc.shifts.close()
+
+    // 2-smena: faqat eski qarz to'lanadi — hali savdo yo'q
+    clock.advanceMin(10)
+    await svc.shifts.open()
+    const id = (await svc.debtors.list(true))[0].id
+    await svc.debtors.pay(id, 'cash', 30_000)
+    await svc.debtors.pay(id, 'card', 20_000)
+    await svc.debtors.pay(id, 'terminal', 10_000)
+    expect((await svc.shifts.current())!.summary).toMatchObject({
+      total: 60_000, byMethod: { cash: 30_000, card: 20_000, terminal: 10_000, debt: 0 }, debtCollected: 30_000, debtPaidTotal: 60_000, expectedCash: 30_000
+    })
+
+    // shu smenada naqd savdo ham: kassada savdo + naqd qarz to'lovi (ikki marta emas)
+    const b = await svc.sessions.open(rooms.s1, 1, 60)
+    await svc.checkout.pay(b.session.id, [{ method: 'cash', amount: 50_000 }], null)
+    clock.advanceMin(1)
+    const closed = await svc.shifts.close()
+    expect(closed.summary).toMatchObject({
+      total: 110_000, byMethod: { cash: 80_000, card: 20_000, terminal: 10_000, debt: 0 }, debtPaidTotal: 60_000, expectedCash: 80_000
+    })
+    // 1-smena o'zgarmaydi; Telegram nusxasida (bugun) qarz to'lovi kunning o'z savdosiga qayta qo'shilmaydi
+    expect((await svc.shifts.list())[1].summary).toMatchObject({ total: 60_000, byMethod: { cash: 0, card: 0, terminal: 0, debt: 60_000 }, debtPaidTotal: 0 })
+    expect(svc.botSnapshot().today).toMatchObject({ total: 110_000, byMethod: { cash: 80_000, card: 20_000, terminal: 10_000, debt: 60_000 } })
+  })
+
+  it('shu smenada yozilgan qarz to‘lansa: usulga qo‘shiladi, jami tushum ikki marta sanalmaydi; filtrli hisobotga qo‘shilmaydi', async () => {
+    const { svc, rooms, clock } = await setup()
+    const a = await svc.sessions.open(rooms.s1, 1, 60)
+    await svc.checkout.pay(a.session.id, [{ method: 'debt', amount: 50_000 }], { name: 'Ali', phone: '901112233' })
+    clock.advanceMin(5)
+    await svc.debtors.pay((await svc.debtors.list(true))[0].id, 'card', 50_000)
+    clock.advanceMin(1)
+    expect((await svc.shifts.current())!.summary).toMatchObject({
+      total: 50_000, byMethod: { cash: 0, card: 50_000, terminal: 0, debt: 50_000 }, debtPaidTotal: 50_000, expectedCash: 0
+    })
+    const range = { from: clock.t - HOUR, to: clock.t + 1 }
+    for (const filter of [{ roomId: rooms.s1 }, { cashierId: 1 }, { method: 'debt' as const }]) {
+      expect((await svc.reports.sales(range, filter)).byMethod).toMatchObject({ card: 0, debt: 50_000 })
+    }
+    // bo'sh filtr (ekran shunday yuboradi) — filtrsiz bilan bir xil
+    expect((await svc.reports.sales(range, { roomId: null, cashierId: null, method: null })).byMethod.card).toBe(50_000)
+  })
+
   it('ruxsatlar: ofitsiant smena ocha olmaydi va summani ko‘rmaydi; ro‘yxat — hisobot ruxsati bilan', async () => {
     const { svc, loginAs } = await setup()
     await loginAs('waiter')

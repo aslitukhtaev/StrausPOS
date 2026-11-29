@@ -14,9 +14,13 @@ $GLOBALS['HTTP_STUB'] = function ($url) {
 $sent = array();
 $updates = array();
 $GLOBALS['TG_STUB'] = function ($method, $params) use (&$sent, &$updates) {
-    if ($method === 'sendMessage') {
+    $GLOBALS['TG_LOG'][] = array($method, $params);
+    if ($method === 'sendRichMessage' && !empty($GLOBALS['NO_RICH'])) {
+        return array('ok' => false, 'description' => 'Not Found');
+    }
+    if ($method === 'sendMessage' || $method === 'sendRichMessage') {
         $sent[] = $params;
-        return array('ok' => true, 'result' => array());
+        return array('ok' => true, 'result' => array('message_id' => count($sent)));
     }
     if ($method === 'getUpdates') {
         $out = array();
@@ -103,7 +107,7 @@ $cases = array(
     '/smenalar' => array('Oxirgi smenalar', '№2', '№1', 'Topshirilishi kerak'),
     '🚪 Xonalar' => array('1 ta band', 'VIP xona', '3 kishi', '600 000'),
     '/ostatka' => array('Bar qoldig\'i', 'Pista'),
-    '📈 Bugun' => array('Bugun', 'Naqd: -', 'Click: -', 'Terminal: -', 'Massaj: -', 'Ilhom: 500 000', 'Prachka: 200 000'),
+    '/matn' => array('Bugun', 'Naqd: -', 'Click: -', 'Terminal: -', 'Massaj: -', 'Ilhom: 500 000', 'Prachka: 200 000'),
     '/yordam' => array('Joriy smena', 'Ostatka'),
     '/hisobot@delfin_bot' => array('Joriy smena №2'),
 );
@@ -125,16 +129,150 @@ check(strpos(lastText(), 'daqiqa oldingi') !== false, 'eski ma\'lumot ogohlantir
 
 // 7b) Kunlik hisobot: jadval javobi soxta
 $GLOBALS['HTTP_STUB'] = function ($url) {
-    return json_encode(array('ok' => true, 'qoldi' => 4790000, 'massaj' => 125000));
+    return json_encode(array('ok' => true, 'naqd' => 3900000, 'click' => 700000, 'terminal' => 0, 'massaj' => 125000));
 };
-$snap['today']['byMethod']['cash'] = 110000;
-$snap['at'] = strtotime('2026-11-29 12:00:00') * 1000;
-$today = cmd_today($snap);
-foreach (array('29.11.2026', 'Naqd: 4 900 000', 'Massaj: 125 000', 'Uborka: 1 500 000') as $needle) {
-    check(strpos($today, $needle) !== false, 'kunlik hisobotda: ' . $needle);
+// Ikkala smena 29.11 da: №1 (jami 140 000), №2 (jami 0)
+$day = strtotime('2026-11-29 10:00:00') * 1000;
+$snap['at'] = $day + 7200000;
+$snap['shifts'][0]['shift']['openedAt'] = $day + 3600000;
+$snap['shifts'][1]['shift']['openedAt'] = $day;
+$snap['shifts'][1]['shift']['closedAt'] = $day + 3600000;
+$snap['shift'] = $snap['shifts'][0];
+write_json('snapshot.json', $snap);
+/** Xabardagi jadval: nom => qiymat */
+function cells($params)
+{
+    preg_match_all('/<tr><td>(.*?)<\/td><td align="right"><b>(.*?)<\/b>/u', $params['rich_message']['html'], $m);
+    return $m[1] ? array_combine($m[1], $m[2]) : array();
 }
-$snap['at'] = strtotime('2026-11-30 12:00:00') * 1000;
-check(strpos(cmd_today($snap), 'Uborka: -') !== false, 'uborka kuni emas — "-"');
+function tap($data, $messageId, $chat = 111)
+{
+    $GLOBALS['TG_LOG'] = array();
+    handle_update(array('callback_query' => array('id' => 'q1', 'data' => $data, 'message' => array('chat' => array('id' => $chat), 'message_id' => $messageId))));
+    $out = array('answer' => null, 'edit' => null);
+    foreach ($GLOBALS['TG_LOG'] as $x) {
+        if ($x[0] === 'answerCallbackQuery') {
+            $out['answer'] = $x[1]['text'];
+        }
+        if ($x[0] === 'editMessageText') {
+            $out['edit'] = $x[1];
+        }
+    }
+    return $out;
+}
+function typeSum($field, $keys, $mid)
+{
+    tap('e:' . $field, $mid);
+    foreach ($keys as $k) {
+        tap($k, $mid);
+    }
+    return tap('ok', $mid);
+}
+
+// Matn ko'rinishi
+$updates = array(msg($id++, 111, '/matn'));
+process_updates();
+foreach (array('29.11.2026', 'Smena №1', 'Naqd: 3 950 000', 'Click: 790 000', 'Terminal: 0', 'Massaj: 125 000', 'Uborka: 1 500 000') as $needle) {
+    check(strpos(lastText(), $needle) !== false, 'eng katta smena hisobotida: ' . $needle);
+}
+// Rich hisobot
+$updates = array(msg($id++, 111, '📈 Bugun'));
+process_updates();
+$w = $sent[count($sent) - 1];
+$mid = count($sent);
+$html = $w['rich_message']['html'];
+check(!isset($w['reply_markup']) && strpos($html, '<table bordered striped>') !== false, 'rich xabar (tahrirlash mumkin bo\'lishi uchun reply klaviaturasiz)');
+check(array_values(cells($w)) === array('3 950 000', '790 000', '0', '125 000', '500 000', '1 500 000', '200 000'), 'rich xabar raqamlari');
+check(substr_count($html, 'data="k:') === 2 && substr_count($html, 'data="e:') === 3, 'smena va o\'zgartirish tugmalari');
+$r = tap('k:2', $mid);
+check(cells($r['edit'])['💵 Naqd'] === '3 900 000' && strpos($r['edit']['rich_message']['html'], '✅ №2') !== false, 'smena almashtirildi');
+$r = tap('e:i', $mid);
+check(substr_count($r['edit']['rich_message']['html'], 'data="d:') === 11, 'raqam klaviaturasi');
+$r = tap('ok', $mid);
+check($r['answer'] === 'Avval summani tering' && $r['edit'] === null, 'bo\'sh summa saqlanmaydi');
+tap('d:0', $mid);
+tap('d:6', $mid);
+tap('d:000', $mid);
+tap('d:0', $mid);
+tap('d:0', $mid);
+tap('d:5', $mid);
+$r = tap('x', $mid);
+check(strpos($r['edit']['rich_message']['html'], '✍️ 600 000') !== false, 'terilgan summa');
+$r = tap('ok', $mid);
+check($r['answer'] === 'Saqlandi ✅' && cells($r['edit'])['👤 Ilhom'] === '600 000' && cells($r['edit'])['💵 Naqd'] === '3 900 000', 'Ilhom saqlandi, smena o\'zgarmadi');
+tap('e:u', $mid);
+$r = tap('no', $mid);
+check(cells($r['edit'])['🧹 Uborka'] === '-', 'uborka berilmadi');
+$r = typeSum('p', array('d:2', 'd:5', 'd:0', 'd:000'), $mid);
+check(cells($r['edit'])['🧺 Prachka'] === '250 000', 'prachka o\'zgardi');
+tap('e:i', $mid);
+tap('d:1', $mid);
+$r = tap('b', $mid);
+check(cells($r['edit'])['👤 Ilhom'] === '600 000', 'orqaga — saqlanmaydi');
+$r = tap('d:1', $mid);
+check($r['edit'] !== null && cells($r['edit'])['👤 Ilhom'] === '600 000', 'klaviatura yopilgach raqam e\'tiborsiz');
+$text = cmd_today($snap);
+check(strpos($text, 'Ilhom: 600 000') !== false && strpos($text, 'Uborka: -') !== false && strpos($text, 'Prachka: 250 000') !== false, 'o\'zgarish matnda ham');
+check(day_extras('2026-12-01') === array('i' => 500000, 'u' => 1500000, 'p' => 200000), 'boshqa kunda odatdagi summalar');
+check(tap('zzz', $mid)['answer'] === 'Xato so\'rov', 'noto\'g\'ri so\'rov rad etildi');
+check(tap('k:999', $mid)['answer'] === 'Smena topilmadi', 'yo\'q smena rad etildi');
+check(strpos(tap('e:i', 999999)['answer'], 'Eski hisobot') === 0, 'noma\'lum xabar');
+$r = tap('e:i', $mid, 555);
+check($r['answer'] === 'Ruxsat yo\'q' && $r['edit'] === null, 'begona chat o\'zgartira olmaydi');
+// Rich qabul qilinmasa — oddiy matn, tugmalar xabar ostida
+$GLOBALS['NO_RICH'] = true;
+$updates = array(msg($id++, 111, '📈 Bugun'));
+process_updates();
+$w = $sent[count($sent) - 1];
+check(strpos($w['text'], 'Naqd:') !== false && count($w['reply_markup']['inline_keyboard']) > 1, 'rich ketmasa matn + tugmalar');
+check(read_json('rich_error.json', null) !== null, 'rich xatosi yozib qo\'yildi');
+$r = tap('e:i', count($sent));
+check(isset($r['edit']['text'], $r['edit']['reply_markup']['inline_keyboard']) && !isset($r['edit']['rich_message']), 'oddiy ko\'rinishda tahrirlash');
+$GLOBALS['NO_RICH'] = false;
+// Eski klaviaturadagi smena tugmasi
+$updates = array(msg($id++, 111, '▫️ Smena №2 · 10:00–11:00 · 0'));
+process_updates();
+check(strpos($sent[count($sent) - 1]['rich_message']['html'], '✅ №2') !== false, 'eski smena tugmasi ishlaydi');
+@unlink(data_path('extras.json'));
+// Kutish animatsiyasi: kutish xabari → tahrirlar → hisobot → kutish xabari o'chiriladi
+$GLOBALS['HTTP_STUB'] = function ($url, $tick = null) {
+    for ($i = 1; $tick !== null && $i <= 12; $i++) {
+        $tick($i);
+    }
+    return json_encode(array('ok' => true, 'naqd' => 0, 'click' => 0, 'terminal' => 0, 'massaj' => 0));
+};
+$GLOBALS['TG_LOG'] = array();
+$updates = array(msg($id++, 111, '📈 Bugun'));
+process_updates();
+$log = array_values(array_filter($GLOBALS['TG_LOG'], function ($x) {
+    return $x[0] !== 'getUpdates';
+}));
+$methods = array_column($log, 0);
+check($methods[0] === 'sendMessage' && strpos($log[0][1]['text'], 'yig\'ilmoqda') !== false, 'avval kutish xabari');
+check(count(array_keys($methods, 'editMessageText')) === 12, 'animatsiya kadrlari');
+$frames = true;
+for ($i = 1; $i <= 40; $i++) {
+    $frames = $frames && loading_text($i) !== loading_text($i - 1);
+}
+check($frames, 'ketma-ket kadrlar har doim farqli');
+check($methods[count($methods) - 2] === 'sendRichMessage', 'keyin hisobot');
+check($methods[count($methods) - 1] === 'deleteMessage' && $log[count($log) - 1][1]['message_id'] === count($sent) - 1, 'kutish xabari o\'chirildi');
+$GLOBALS['HTTP_STUB'] = function ($url) {
+    return json_encode(array('ok' => true, 'naqd' => 3900000, 'click' => 700000, 'terminal' => 0, 'massaj' => 125000));
+};
+
+// Dastur ro'yxatidan chiqib ketgan smena botda saqlanib qoladi
+remember_shifts($snap['shifts']);
+$later = $snap;
+$later['shifts'] = array($snap['shifts'][0]);
+check(strpos(cmd_today($later), 'Smena №1') !== false, 'eski smena saqlangan');
+// Yarim tundan keyin, kechagi smena ochiq
+$later['at'] = $day + 86400000;
+check(strpos(cmd_today($later), '29.11.2026') !== false, 'ochiq smena kuni ko\'rsatiladi');
+// Uborka kuni emas
+$later['at'] = $day + 86400000;
+$later['shift'] = null;
+check(strpos(cmd_today($later), 'Uborka: -') !== false, 'uborka kuni emas — "-"');
 
 // 8) Ikkinchi odam ulanadi va keyingi xabarni oladi; chiqish
 $updates = array(msg($id++, 222, '/start 4242'));

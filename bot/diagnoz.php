@@ -51,7 +51,7 @@ if (isset($_GET['webhook'])) {
     if ($_GET['webhook'] === 'on') {
         $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https');
         $whUrl = 'https://' . $_SERVER['HTTP_HOST'] . rtrim(dirname($_SERVER['SCRIPT_NAME']), '/\\') . '/webhook.php';
-        $r = tg('setWebhook', array('url' => $whUrl, 'secret_token' => webhook_secret(), 'allowed_updates' => array('message'), 'max_connections' => 4), 20);
+        $r = tg('setWebhook', array('url' => $whUrl, 'secret_token' => webhook_secret(), 'allowed_updates' => update_types(), 'max_connections' => 4), 20);
         if (is_array($r) && !empty($r['ok'])) {
             write_json('mode.json', array('webhook' => true));
             line(true, 'webhook YOQILDI', $whUrl);
@@ -80,7 +80,14 @@ if ($me && !empty($me['ok'])) {
 $wh = tg('getWebhookInfo', array(), 15);
 if ($wh && !empty($wh['ok'])) {
     $url = (string) $wh['result']['url'];
-    line($url === '', 'webhook', $url === '' ? 'yo\'q (to\'g\'ri)' : 'O\'RNATILGAN: ' . $url . ' — deleteWebhook kerak');
+    $hook = webhook_enabled(); // webhook rejimida havola bo'lishi shart, cron rejimida esa bo'lmasligi kerak
+    line($hook === ($url !== ''), 'webhook', $url === '' ? 'yo\'q' . ($hook ? ' — &webhook=on bilan qayta yoqing' : ' (to\'g\'ri)') : 'o\'rnatilgan: ' . $url . ($hook ? '' : ' — deleteWebhook kerak'));
+    if (!empty($wh['result']['last_error_message'])) {
+        echo '       oxirgi webhook xatosi: ' . $wh['result']['last_error_message'] . "\n";
+    }
+    if (isset($wh['result']['allowed_updates'])) {
+        echo '       qabul qilinadigan yangiliklar: ' . implode(', ', $wh['result']['allowed_updates']) . "\n";
+    }
     echo '       kutayotgan xabarlar: ' . (int) $wh['result']['pending_update_count'] . "\n";
 }
 
@@ -89,7 +96,7 @@ echo 'offset.json: ' . json_encode($st) . "\n";
 
 // Jonli tekshiruv: navbatdagi xabarlarni O'QIYDI, lekin o'chirmaydi (offset o'zgarmaydi)
 $GLOBALS['TG_LAST_ERR'] = '';
-$peek = webhook_enabled() ? array('ok' => true, 'result' => array()) : tg('getUpdates', array('offset' => (int) (isset($st['o']) ? $st['o'] : 0), 'timeout' => 0, 'limit' => 10, 'allowed_updates' => array('message')), 15);
+$peek = webhook_enabled() ? array('ok' => true, 'result' => array()) : tg('getUpdates', array('offset' => (int) (isset($st['o']) ? $st['o'] : 0), 'timeout' => 0, 'limit' => 10, 'allowed_updates' => update_types()), 15);
 if (!is_array($peek)) {
     line(false, 'getUpdates', $GLOBALS['TG_LAST_ERR'] !== '' ? $GLOBALS['TG_LAST_ERR'] : 'javob yo\'q');
 } elseif (empty($peek['ok'])) {
@@ -123,3 +130,7 @@ if (is_array($snap) && isset($snap['received_at'])) {
     line(false, 'kassa dasturidan ma\'lumot', 'hali kelmagan');
 }
 echo 'Chatlar soni: ' . count(chat_list()) . "\n";
+$we = read_json('rich_error.json', null);
+if (is_array($we)) {
+    line(false, 'oxirgi rich xabar yuborish (' . date('Y-m-d H:i:s', (int) $we['at']) . ')', (string) $we['error']);
+}

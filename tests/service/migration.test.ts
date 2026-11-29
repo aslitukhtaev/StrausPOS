@@ -379,7 +379,8 @@ describe('migratsiya v3 → v4 (terminal, qarzdorlar, oshxona, qatorga ofitsiant
     // Ofitsiant: eski sessiya (muzlatilgan 4 000) + yangi qatorlar (40 000 × 10% = 4 000)
     expect((await svc.waiters.monthly('2026-01')).find((w) => w.staffId === 2)).toMatchObject({ sessions: 2, productSales: 80_000, commission: 8_000 })
     const rep = await svc.reports.sales({ from: 0, to: T0 + HOUR })
-    expect(rep.byMethod).toEqual({ cash: 0, card: 50_000, terminal: 110_000, debt: 40_000 })
+    // cash — eski bazadagi naqd qarz to'lovi (debtPayments) o'z usuliga qo'shiladi
+    expect(rep.byMethod).toEqual({ cash: 10_000, card: 50_000, terminal: 110_000, debt: 40_000 })
     expect(rep.serviceCharge).toBe(10_000)
     expect(rep.debtPayments).toEqual({ cash: 10_000, card: 0, terminal: 0 })
     expect(rep.byWaiter).toEqual([{ staffId: 2, name: 'Sardor', sessions: 2, productSales: 80_000, commission: 8_000 }])

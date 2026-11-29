@@ -27,18 +27,25 @@ if (!is_array($in)) {
     exit;
 }
 
-if (isset($in['snapshot']) && is_array($in['snapshot'])) {
-    $snap = $in['snapshot'];
-    $snap['received_at'] = time();
-    write_json('snapshot.json', $snap);
-}
-
 $queued = 0;
 if (isset($in['events']) && is_array($in['events'])) {
     foreach ($in['events'] as $ev) {
         if (queue_event($ev)) {
             $queued++;
         }
+        if (isset($ev['row'])) {
+            remember_shifts(array($ev['row']));
+        }
+    }
+}
+
+// Nusxa voqealardan keyin: undagi smena ma'lumoti yangiroq
+if (isset($in['snapshot']) && is_array($in['snapshot'])) {
+    $snap = $in['snapshot'];
+    $snap['received_at'] = time();
+    write_json('snapshot.json', $snap);
+    if (isset($snap['shifts']) && is_array($snap['shifts'])) {
+        remember_shifts($snap['shifts']);
     }
 }
 

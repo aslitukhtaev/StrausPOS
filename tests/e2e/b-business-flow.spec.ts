@@ -278,7 +278,7 @@ test('Asosiy oqim: pauza, tugatish, xona almashtirish, bar/xizmat, X, chegirma, 
     productRevenue: 47_000,
     serviceRevenue: 150_000,
     discounts: 25_000,
-    byMethod: { cash: 647_000, card: 480_000, terminal: 0, debt: 50_000 },
+    byMethod: { cash: 677_000, card: 500_000, terminal: 0, debt: 50_000 },
     debtPayments: { cash: 30_000, card: 20_000, terminal: 0 },
     returnsAmount: 15_000
   })
@@ -287,8 +287,8 @@ test('Asosiy oqim: pauza, tugatish, xona almashtirish, bar/xizmat, X, chegirma, 
   ])
   const rep = page.locator('.rep')
   await expect(rep).toContainText('1 177 000')
-  await expect(rep).toContainText('647 000')
-  await expect(rep).toContainText('480 000')
+  await expect(rep).toContainText('677 000')
+  await expect(rep).toContainText('500 000')
   await expect(rep).toContainText('1 005 000')
   await expect(rep).toContainText('150 000')
   // Qaytarish ko'rinadi: mahsulot, miqdor, summa, sabab

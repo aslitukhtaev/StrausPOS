@@ -139,7 +139,7 @@ export default function ReportsScreen() {
   }
 
   const s = data?.sales
-  const empty = !!s && s.sessionsCount === 0 && (s.barSales ? s.barSales.count : 0) === 0 && data!.returns.length === 0
+  const empty = !!s && s.sessionsCount === 0 && (s.barSales ? s.barSales.count : 0) === 0 && data!.returns.length === 0 && s.debtCollections.length === 0
 
   return (
     <div className="rep">
@@ -363,7 +363,7 @@ export default function ReportsScreen() {
           {!filtered && (
           <TableCard
             title="Eski qarzlardan kirim"
-            subtitle={s.debtCollections.length ? 'Bugungi savdoga KIRMAYDI — qachongi qarz ekani ko\'rsatilgan' : undefined}
+            subtitle={s.debtCollections.length ? 'Jami ' + formatMoney(s.debtCollections.reduce((a, d) => a + d.amount, 0)) + " so'm, to'lov turlariga qo'shilgan — qachongi qarz ekani ko'rsatilgan" : undefined}
           >
             {s.debtCollections.length === 0 ? (
               <div className="rep-pad"><Mute>Bu davrda qarz undirilmagan</Mute></div>

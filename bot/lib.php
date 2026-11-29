@@ -203,6 +203,9 @@ function summary_lines($s)
     $L = array();
     $L[] = '💰 Jami tushum: ' . money(g($s, 'total'));
     $L[] = '   • Naqd: ' . money(g($m, 'cash'));
+    if (g($s, 'debtCollected') > 0) {
+        $L[] = '      ↳ shundan eski qarzlardan: ' . money($s['debtCollected']);
+    }
     $L[] = '   • Click: ' . money(g($m, 'card'));
     $L[] = '   • Terminal: ' . money(g($m, 'terminal'));
     $L[] = '   • Qarz: ' . money(g($m, 'debt'));
@@ -217,9 +220,6 @@ function summary_lines($s)
     }
     if (g($s, 'waiterPayouts') + g($s, 'kitchenPayouts') > 0) {
         $L[] = '➖ Berilgan pul: ofitsiantlarga ' . money(g($s, 'waiterPayouts')) . ', oshxonaga ' . money(g($s, 'kitchenPayouts'));
-    }
-    if (g($s, 'debtCollected') > 0) {
-        $L[] = '➕ Eski qarzlardan naqd: ' . money($s['debtCollected']);
     }
     $L[] = '🧾 Hisoblar: xona ' . g($s, 'sessionsCount') . ' ta, bar ' . g($s, 'barSalesCount') . ' ta';
     return $L;
@@ -297,7 +297,7 @@ function cmd_help()
         . "🕒 Smenalar — oxirgi smenalar\n"
         . "🚪 Xonalar — qaysi xona ochiq, qancha pul\n"
         . "🍺 Ostatka — bar qoldig'i\n"
-        . "📈 Bugun — kunlik hisobot\n"
+        . "📈 Bugun — kunlik hisobot (matn ko'rinishida: /matn)\n"
         . "/chiqish — botdan chiqish (xabarlar to'xtaydi)\n\n"
         . "Smena yopilganda hisobot o'zi keladi.";
 }
@@ -374,11 +374,14 @@ function cmd_stock($snap)
     return implode("\n", $L) . stale_note($snap);
 }
 
+/** Jadval javobini kutish chegarasi, soniya (veb-ilova 13–30 soniyada javob beradi) */
+const SHEET_TIMEOUT = 60;
+
 /**
  * Google jadvalidan bir kunlik ko'rsatkichlar (sheets/hisobot.gs veb-ilovasi).
- * Natija: array('qoldi' => ..., 'massaj' => ...) yoki null (sozlanmagan / javob yo'q).
+ * Natija: array('naqd' => ..., 'click' => ..., 'terminal' => ..., 'massaj' => ...) yoki null (sozlanmagan / javob yo'q).
  */
-function sheet_day($date)
+function sheet_day($date, $tick = null)
 {
     $c = cfg();
     $url = isset($c['sheet_url']) ? trim((string) $c['sheet_url']) : '';
@@ -387,19 +390,22 @@ function sheet_day($date)
     }
     $url .= (strpos($url, '?') === false ? '?' : '&')
         . http_build_query(array('key' => isset($c['sheet_key']) ? (string) $c['sheet_key'] : '', 'date' => $date), '', '&');
-    $res = http_get($url);
+    $res = http_get($url, SHEET_TIMEOUT, $tick);
     $j = is_string($res) ? json_decode($res, true) : null;
-    if (!is_array($j) || empty($j['ok']) || !isset($j['qoldi'], $j['massaj'])) {
+    if (!is_array($j) || empty($j['ok']) || !isset($j['naqd'], $j['click'], $j['terminal'], $j['massaj'])) {
         return null;
     }
     return $j;
 }
 
-/** Oddiy GET (Apps Script boshqa manzilga yo'naltiradi — yo'naltirishga ergashiladi) */
-function http_get($url, $timeout = 20)
+/**
+ * Oddiy GET (Apps Script boshqa manzilga yo'naltiradi — yo'naltirishga ergashiladi).
+ * $tick berilsa, javob kutilayotganda har TICK_SECONDS da chaqiriladi: $tick(1), $tick(2), ... (faqat curl bor bo'lsa).
+ */
+function http_get($url, $timeout = 20, $tick = null)
 {
     if (isset($GLOBALS['HTTP_STUB']) && is_callable($GLOBALS['HTTP_STUB'])) {
-        return call_user_func($GLOBALS['HTTP_STUB'], $url);
+        return call_user_func($GLOBALS['HTTP_STUB'], $url, $tick);
     }
     if (function_exists('curl_init')) {
         $ch = curl_init($url);
@@ -409,6 +415,9 @@ function http_get($url, $timeout = 20)
             CURLOPT_MAXREDIRS => 5,
             CURLOPT_TIMEOUT => $timeout,
         ));
+        if ($tick !== null && function_exists('curl_multi_init')) {
+            return curl_wait($ch, $tick);
+        }
         $res = curl_exec($ch);
         curl_close($ch);
         return $res === false ? null : $res;
@@ -418,6 +427,317 @@ function http_get($url, $timeout = 20)
     return $res === false ? null : $res;
 }
 
+const TICK_SECONDS = 1.5;
+
+/** So'rovni bajarib, kutish davomida $tick ni chaqirib turish */
+function curl_wait($ch, $tick)
+{
+    $mh = curl_multi_init();
+    curl_multi_add_handle($mh, $ch);
+    $step = 0;
+    $next = microtime(true) + TICK_SECONDS;
+    $ok = false;
+    do {
+        $status = curl_multi_exec($mh, $running);
+        if ($running) {
+            if (curl_multi_select($mh, 0.2) === -1) {
+                usleep(100000);
+            }
+            if (microtime(true) >= $next) {
+                call_user_func($tick, ++$step);
+                $next = microtime(true) + TICK_SECONDS;
+            }
+        }
+    } while ($running && $status === CURLM_OK);
+    while ($info = curl_multi_info_read($mh)) {
+        $ok = $info['result'] === CURLE_OK;
+    }
+    $res = $ok ? curl_multi_getcontent($ch) : null;
+    curl_multi_remove_handle($mh, $ch);
+    curl_multi_close($mh);
+    curl_close($ch);
+    return $res;
+}
+
+/** "Bugun" kutish xabarining $step-kadri: delfin to'lqinlar orasidan suzib boradi */
+function loading_text($step)
+{
+    $stages = array(
+        '💵 Naqd pullar sanalmoqda…',
+        '💳 Click to\'lovlari tekshirilmoqda…',
+        '🏧 Terminal cheklari yig\'ilmoqda…',
+        '💆 Massaj jurnali varaqlanmoqda…',
+        '🧮 Hammasi qo\'shib chiqilmoqda…',
+        '✨ Hisobotga oxirgi bezak berilmoqda…',
+    );
+    $width = 8;
+    $pos = $step % $width; // uzoq kutilsa delfin boshidan suzadi — xabar qotib qolgandek ko'rinmaydi
+    return "📊 Ma'lumotlar yig'ilmoqda\n\n"
+        . str_repeat('▫️', $pos) . '🐬' . str_repeat('🌊', $width - 1 - $pos) . "\n\n"
+        . $stages[intdiv($step, 2) % count($stages)];
+}
+
+/**
+ * "Bugun" javobi: jadval so'ralayotganda jonli kutish xabari ko'rsatiladi, keyin tugmali hisobot yuboriladi
+ * ($asText — tugmasiz oddiy matn).
+ */
+function send_today($chat, $snap, $shiftId = null, $asText = false)
+{
+    // Jadval sekin javob berganda hosting skriptni yarim yo'lda to'xtatib qo'ymasin
+    ignore_user_abort(true);
+    if (function_exists('set_time_limit')) {
+        @set_time_limit(SHEET_TIMEOUT + 30);
+    }
+    $wait = null;
+    if (trim((string) g(cfg(), 'sheet_url', '')) !== '') {
+        $r = tg('sendMessage', array('chat_id' => $chat, 'text' => loading_text(0)), 5);
+        $wait = isset($r['result']['message_id']) ? $r['result']['message_id'] : null;
+    }
+    $tick = $wait === null ? null : function ($step) use ($chat, $wait) {
+        tg('editMessageText', array('chat_id' => $chat, 'message_id' => $wait, 'text' => loading_text($step)), 5);
+    };
+    try {
+        $rep = today_report($snap, $shiftId);
+        $row = $rep['row'];
+        $view = array(
+            'date' => $rep['date'],
+            'shift' => $row === null ? null : (int) $row['shift']['id'],
+            'sheet' => sheet_day($rep['date'], $tick),
+        );
+        if ($asText) {
+            send($chat, report_text(build_report($snap, $view)), main_keyboard());
+        } else {
+            send_report($chat, $snap, $view);
+        }
+    } finally {
+        if ($wait !== null) {
+            tg('deleteMessage', array('chat_id' => $chat, 'message_id' => $wait), 5);
+        }
+    }
+}
+
+const FIELDS = array('i' => array('👤 Ilhom', 'ilhom'), 'u' => array('🧹 Uborka', 'uborka'), 'p' => array('🧺 Prachka', 'prachka'));
+
+function button($text, $data, $style = null)
+{
+    $b = array('text' => $text, 'callback_data' => $data);
+    if ($style !== null) {
+        $b['style'] = $style;
+    }
+    return $b;
+}
+
+/**
+ * Hisobot xabarining hozirgi oynasi: asosiy (jadval + tugmalar) yoki raqam klaviaturasi ($view['pad']).
+ * Natija: title, note, table (qatorlar yoki null), big (terilayotgan summa yoki null), buttons (qatorlar).
+ */
+function screen($report, $view)
+{
+    $date = date('d.m.Y', strtotime($report['date']));
+    $show = function ($v) {
+        return $v === null ? '-' : money($v);
+    };
+    if (!empty($view['pad'])) {
+        $field = FIELDS[$view['pad']['f']];
+        $buttons = array();
+        foreach (array(array('1', '2', '3'), array('4', '5', '6'), array('7', '8', '9'), array('000', '0', '⌫')) as $keys) {
+            $row = array();
+            foreach ($keys as $k) {
+                $row[] = button($k, $k === '⌫' ? 'x' : 'd:' . $k);
+            }
+            $buttons[] = $row;
+        }
+        $buttons[] = array(button('❌ Berilmadi', 'no', 'danger'), button('✅ Saqlash', 'ok', 'success'));
+        $buttons[] = array(button('⬅️ Orqaga', 'b'));
+        return array(
+            'title' => $field[0] . ' · ' . $date,
+            'note' => 'Hozir: ' . $show($report['values'][$field[1]]),
+            'table' => null,
+            'big' => '✍️ ' . money((int) $view['pad']['v']),
+            'buttons' => $buttons,
+        );
+    }
+    $v = $report['values'];
+    $table = array(
+        array('💵 Naqd', $show($v['naqd'])),
+        array('💳 Click', $show($v['click'])),
+        array('🏧 Terminal', $show($v['terminal'])),
+        array('💆 Massaj', $show($v['massaj'])),
+    );
+    $edit = array();
+    foreach (FIELDS as $f => $field) {
+        $table[] = array($field[0], $show($v[$field[1]]));
+        $edit[] = button('✏️ ' . substr($field[0], strpos($field[0], ' ') + 1), 'e:' . $f);
+    }
+    $buttons = array($edit);
+    $row = $report['row'];
+    if (count($report['shifts']) > 1) {
+        $chips = array();
+        foreach (array_slice($report['shifts'], -8) as $r) {
+            $on = $row !== null && $r['shift']['id'] === $row['shift']['id'];
+            $chips[] = button(
+                ($on ? '✅ ' : '') . '№' . $r['shift']['id'] . ' ' . hm($r['shift']['openedAt']) . ' · ' . money(g(g($r, 'summary', array()), 'total')),
+                'k:' . $r['shift']['id'],
+                $on ? 'primary' : null
+            );
+        }
+        $buttons = array_merge($buttons, array_chunk($chips, 2));
+    }
+    return array(
+        'title' => '📈 Kunlik hisobot · ' . $date,
+        'note' => $row === null ? 'Smena yo\'q' : '🕒 Smena №' . $row['shift']['id'] . ' · ' . shift_hours($row['shift']) . ' · ' . g($row['shift'], 'openedByName', '—'),
+        'table' => $table,
+        'big' => null,
+        'buttons' => $buttons,
+    );
+}
+
+/** Rich HTML: sarlavha, jadval va xabar ichidagi tugmalar */
+function screen_html($screen)
+{
+    $e = function ($t) {
+        return htmlspecialchars((string) $t, ENT_COMPAT, 'UTF-8');
+    };
+    $h = '<h4>' . $e($screen['title']) . '</h4><p>' . $e($screen['note']) . '</p>';
+    if ($screen['table'] !== null) {
+        $h .= '<table bordered striped>';
+        foreach ($screen['table'] as $r) {
+            $h .= '<tr><td>' . $e($r[0]) . '</td><td align="right"><b>' . $e($r[1]) . '</b></td></tr>';
+        }
+        $h .= '</table>';
+    }
+    if ($screen['big'] !== null) {
+        $h .= '<h3>' . $e($screen['big']) . '</h3>';
+    }
+    foreach ($screen['buttons'] as $row) {
+        $h .= '<tg-button-row align="center">';
+        foreach ($row as $b) {
+            $h .= '<tg-button type="callback_data" data="' . $e($b['callback_data']) . '"'
+                . (isset($b['style']) ? ' style="' . $e($b['style']) . '"' : '') . '>' . $e($b['text']) . '</tg-button>';
+        }
+        $h .= '</tg-button-row>';
+    }
+    return $h;
+}
+
+/** Rich xabar qabul qilinmaganda: o'sha oyna oddiy matn ko'rinishida (tugmalar xabar ostida) */
+function screen_plain($screen)
+{
+    $L = array($screen['title'], $screen['note'], '');
+    foreach ((array) $screen['table'] as $r) {
+        $L[] = $r[0] . ': ' . $r[1];
+    }
+    if ($screen['big'] !== null) {
+        $L[] = $screen['big'];
+    }
+    return rtrim(implode("\n", $L));
+}
+
+/** sendMessage / editMessageText uchun xabar qismi */
+function screen_params($screen, $rich)
+{
+    if ($rich) {
+        return array('rich_message' => array('html' => screen_html($screen)));
+    }
+    return array('text' => screen_plain($screen), 'reply_markup' => array('inline_keyboard' => $screen['buttons']));
+}
+
+/** Tugmali hisobotni yuborish; tugmalar ishlashi uchun xabar ma'lumoti views.json da saqlanadi */
+function send_report($chat, $snap, $view)
+{
+    $screen = screen(build_report($snap, $view), $view);
+    $view['rich'] = true;
+    $r = tg('sendRichMessage', array('chat_id' => $chat) + screen_params($screen, true));
+    if (empty($r['ok'])) {
+        $why = is_array($r) ? json_encode($r, JSON_UNESCAPED_UNICODE) : (isset($GLOBALS['TG_LAST_ERR']) ? $GLOBALS['TG_LAST_ERR'] : 'javob yo\'q');
+        write_json('rich_error.json', array('at' => time(), 'error' => $why)); // diagnoz.php ko'rsatadi
+        $view['rich'] = false;
+        $r = tg('sendMessage', array('chat_id' => $chat) + screen_params($screen, false));
+    } else {
+        @unlink(data_path('rich_error.json'));
+    }
+    if (empty($r['ok']) || !isset($r['result']['message_id'])) {
+        $GLOBALS['TG_SEND_ERR'] = 'hisobot yuborilmadi: ' . json_encode($r, JSON_UNESCAPED_UNICODE);
+        return;
+    }
+    with_lock('views.lck', function () use ($chat, $r, $view) {
+        $views = read_json('views.json', array());
+        $views[$chat . ':' . $r['result']['message_id']] = $view;
+        write_json('views.json', array_slice($views, -200, null, true));
+    });
+}
+
+/**
+ * Hisobot tugmasi bosildi: "k:12" smena, "e:i" summani o'zgartirish (i/u/p), "d:7" raqam, "x" o'chirish,
+ * "ok" saqlash, "no" berilmadi, "b" orqaga.
+ */
+function handle_callback($q)
+{
+    if (!isset($q['id'])) {
+        return;
+    }
+    $answer = with_lock('views.lck', function () use ($q) {
+        $chat = isset($q['message']['chat']['id']) ? $q['message']['chat']['id'] : null;
+        if ($chat === null || !chat_known($chat)) {
+            return 'Ruxsat yo\'q';
+        }
+        $mid = g($q['message'], 'message_id');
+        $key = $chat . ':' . $mid;
+        $views = read_json('views.json', array());
+        $snap = snapshot_or_null();
+        if (!isset($views[$key]) || $snap === null) {
+            return 'Eski hisobot. «Bugun» ni qayta bosing';
+        }
+        $view = $views[$key];
+        $data = (string) g($q, 'data', '');
+        $pad = isset($view['pad']) ? $view['pad'] : null;
+        $done = '';
+        if (preg_match('/^k:(\d+)$/', $data, $found)) {
+            $all = known_shifts($snap);
+            $id = (int) $found[1];
+            if (!isset($all[$id]) || shift_date($all[$id]) !== $view['date']) {
+                return 'Smena topilmadi';
+            }
+            $view['shift'] = $id;
+            $pad = null;
+        } elseif (preg_match('/^e:([iup])$/', $data, $found)) {
+            $pad = array('f' => $found[1], 'v' => '');
+        } elseif ($data === 'b') {
+            $pad = null;
+        } elseif ($pad !== null && preg_match('/^d:(\d|000)$/', $data, $found)) {
+            $next = ltrim($pad['v'] . $found[1], '0');
+            if (strlen($next) <= 9) {
+                $pad['v'] = $next;
+            }
+        } elseif ($pad !== null && $data === 'x') {
+            $pad['v'] = (string) substr($pad['v'], 0, -1);
+        } elseif ($pad !== null && ($data === 'ok' || $data === 'no')) {
+            if ($data === 'ok' && $pad['v'] === '') {
+                return 'Avval summani tering';
+            }
+            $extras = read_json('extras.json', array());
+            $extras[$view['date']][$pad['f']] = $data === 'ok' ? (int) $pad['v'] : 0;
+            if (!write_json('extras.json', $extras)) {
+                return 'Saqlab bo\'lmadi';
+            }
+            $pad = null;
+            $done = 'Saqlandi ✅';
+        } elseif (!in_array($data, array('x', 'ok', 'no'), true) && strpos($data, 'd:') !== 0) {
+            return 'Xato so\'rov';
+        }
+        $view['pad'] = $pad;
+        $views[$key] = $view;
+        if (!write_json('views.json', $views)) {
+            return 'Saqlab bo\'lmadi';
+        }
+        $r = tg('editMessageText', array('chat_id' => $chat, 'message_id' => $mid)
+            + screen_params(screen(build_report($snap, $view), $view), !empty($view['rich'])), 8);
+        $same = isset($r['description']) && stripos((string) $r['description'], 'not modified') !== false;
+        return (!empty($r['ok']) || $same) ? $done : 'Ekran yangilanmadi, qayta bosing';
+    });
+    tg('answerCallbackQuery', array('callback_query_id' => $q['id'], 'text' => $answer), 8);
+}
+
 /** Uborka har ikki kunda: boshlanish sanasidan juft kun o'tgan bo'lsa — shu kun uborka kuni */
 function is_cleaning_day($date, $start)
 {
@@ -425,30 +745,164 @@ function is_cleaning_day($date, $start)
     return $diff->days % 2 === 0;
 }
 
-/** "Bugun": kunlik hisobot (kassa dasturi + Google jadval + doimiy summalar) */
-function cmd_today($snap)
+/**
+ * Smenalarni botning o'zida saqlab borish (dastur faqat oxirgi 6 tasini yuboradi —
+ * bir kunda smena ko'p ochilib yopilsa ham yo'qolmasligi uchun).
+ */
+function remember_shifts($rows)
+{
+    with_lock('shifts.lck', function () use ($rows) {
+        $all = read_json('shifts.json', array());
+        foreach ($rows as $r) {
+            if (isset($r['shift']['id'], $r['summary']) && is_array($r['summary'])) {
+                $all[(int) $r['shift']['id']] = $r;
+            }
+        }
+        ksort($all);
+        write_json('shifts.json', array_slice($all, -200, null, true));
+    });
+}
+
+/** Saqlangan va oxirgi nusxadagi smenalar, id bo'yicha (nusxadagisi yangiroq) */
+function known_shifts($snap)
+{
+    $all = array();
+    foreach (array_merge(array_values(read_json('shifts.json', array())), array_values(g($snap, 'shifts', array()))) as $r) {
+        if (isset($r['shift']['id'])) {
+            $all[(int) $r['shift']['id']] = $r;
+        }
+    }
+    ksort($all);
+    return $all;
+}
+
+function shift_date($row)
+{
+    return date('Y-m-d', intdiv((int) $row['shift']['openedAt'], 1000));
+}
+
+/**
+ * "Bugun" uchun sana va smena. Smena tanlanmagan bo'lsa — shu sanada ochilganlardan jami summasi eng kattasi.
+ * Natija: array('date' => 'Y-m-d', 'shifts' => shu sananing smenalari, 'row' => tanlangan smena yoki null)
+ */
+function today_report($snap, $shiftId = null)
+{
+    $all = known_shifts($snap);
+    $at = (int) g($snap, 'at', 0);
+    $date = date('Y-m-d', $at > 0 ? intdiv($at, 1000) : time());
+    $row = ($shiftId !== null && isset($all[$shiftId])) ? $all[$shiftId] : null;
+    if ($row !== null) {
+        $date = shift_date($row);
+    }
+    $onDate = function ($d) use ($all) {
+        return array_values(array_filter($all, function ($r) use ($d) {
+            return shift_date($r) === $d;
+        }));
+    };
+    $list = $onDate($date);
+    // Yarim tundan keyin: yangi sanada smena yo'q, kechagi smena hali ochiq — o'sha kun ko'rsatiladi
+    if (!$list && isset($snap['shift']['shift']['openedAt'])) {
+        $date = shift_date($snap['shift']);
+        $list = $onDate($date);
+    }
+    if ($row === null) {
+        foreach ($list as $r) {
+            if ($row === null || g(g($r, 'summary', array()), 'total') >= g(g($row, 'summary', array()), 'total')) {
+                $row = $r;
+            }
+        }
+    }
+    return array('date' => $date, 'shifts' => $list, 'row' => $row);
+}
+
+function shift_hours($sh)
+{
+    $closed = isset($sh['closedAt']) && $sh['closedAt'] !== null;
+    return hm($sh['openedAt']) . '–' . ($closed ? hm($sh['closedAt']) : 'hozir');
+}
+
+/** Shu kunning Ilhom/uborka/prachka summalari: odatdagisi + tugmalar bilan kiritilgan o'zgarishlar. null — berilmaydi */
+function day_extras($date)
 {
     $c = cfg();
-    $t = isset($snap['today']) ? $snap['today'] : array();
-    $m = g($t, 'byMethod', array());
-    // Sana — kassa ma'lumoti olingan kun (naqd va jadval bir xil kunniki bo'lishi uchun)
-    $at = (int) g($snap, 'at', 0);
-    $ts = $at > 0 ? intdiv($at, 1000) : time();
-    $date = date('Y-m-d', $ts);
-    $sheet = sheet_day($date);
-    $cleaning = is_cleaning_day($date, g($c, 'uborka_start', '2026-11-29'));
-    $L = array(
-        '📈 Bugun (' . date('d.m.Y', $ts) . ')',
-        '',
-        '💵 Naqd: ' . ($sheet === null ? '-' : money(g($m, 'cash') + $sheet['qoldi'])),
-        '💳 Click: -',
-        '🏧 Terminal: -',
-        '💆 Massaj: ' . ($sheet === null ? '-' : money($sheet['massaj'])),
-        '👤 Ilhom: ' . money(g($c, 'ilhom', 500000)),
-        '🧹 Uborka: ' . ($cleaning ? money(g($c, 'uborka', 1500000)) : '-'),
-        '🧺 Prachka: ' . money(g($c, 'prachka', 200000)),
+    $values = array(
+        'i' => g($c, 'ilhom', 500000),
+        'u' => is_cleaning_day($date, g($c, 'uborka_start', '2026-11-29')) ? g($c, 'uborka', 1500000) : 0,
+        'p' => g($c, 'prachka', 200000),
     );
+    $all = read_json('extras.json', array());
+    if (isset($all[$date])) {
+        $values = array_merge($values, $all[$date]);
+    }
+    return array_map(function ($v) {
+        return (int) $v > 0 ? (int) $v : null;
+    }, $values);
+}
+
+/**
+ * Hisobot: $view = array('date' => 'Y-m-d', 'shift' => id yoki null, 'sheet' => jadval javobi yoki null).
+ * Natija: sana, shu kunning smenalari, tanlangan smena va 7 ta ko'rsatkich (null — "-").
+ */
+function build_report($snap, $view)
+{
+    $date = $view['date'];
+    $list = array_values(array_filter(known_shifts($snap), function ($r) use ($date) {
+        return shift_date($r) === $date;
+    }));
+    $row = null;
+    foreach ($list as $r) {
+        if ((int) $r['shift']['id'] === (int) $view['shift']) {
+            $row = $r;
+        }
+    }
+    $m = $row === null ? array() : g(g($row, 'summary', array()), 'byMethod', array());
+    $sheet = $view['sheet'];
+    $sum = function ($method, $column) use ($m, $sheet) {
+        return $sheet === null ? null : (int) (g($m, $method) + $sheet[$column]);
+    };
+    $x = day_extras($date);
+    return array(
+        'date' => $date,
+        'shifts' => $list,
+        'row' => $row,
+        'values' => array(
+            'naqd' => $sum('cash', 'naqd'),
+            'click' => $sum('card', 'click'),
+            'terminal' => $sum('terminal', 'terminal'),
+            'massaj' => $sheet === null ? null : (int) $sheet['massaj'],
+            'ilhom' => $x['i'],
+            'uborka' => $x['u'],
+            'prachka' => $x['p'],
+        ),
+    );
+}
+
+/** Hisobotning matn ko'rinishi */
+function report_text($report)
+{
+    $row = $report['row'];
+    $L = array('📈 Bugun (' . date('d.m.Y', strtotime($report['date'])) . ')');
+    if ($row !== null) {
+        $L[] = '🕒 Smena №' . $row['shift']['id'] . ' · ' . shift_hours($row['shift']) . ' · ' . g($row['shift'], 'openedByName', '—');
+    }
+    $L[] = '';
+    $labels = array('💵 Naqd', '💳 Click', '🏧 Terminal', '💆 Massaj', '👤 Ilhom', '🧹 Uborka', '🧺 Prachka');
+    foreach (array_values($report['values']) as $i => $v) {
+        $L[] = $labels[$i] . ': ' . ($v === null ? '-' : money($v));
+    }
     return implode("\n", $L);
+}
+
+/** "Bugun" matni: tanlangan smena + shu kunning Google jadvali + kunlik summalar */
+function cmd_today($snap, $shiftId = null, $tick = null)
+{
+    $rep = today_report($snap, $shiftId);
+    $row = $rep['row'];
+    return report_text(build_report($snap, array(
+        'date' => $rep['date'],
+        'shift' => $row === null ? null : (int) $row['shift']['id'],
+        'sheet' => sheet_day($rep['date'], $tick),
+    )));
 }
 
 /* ───────────── Ulangan chatlar ───────────── */
@@ -500,6 +954,10 @@ function normalize_command($text)
     if (isset($map[$t])) {
         return $map[$t];
     }
+    // Eski klaviaturadagi smena tugmasi: "✅ Smena №5 · 10:00–18:00 · 450 000"
+    if (preg_match('/^\S+ Smena №(\d+) · /u', $t, $found)) {
+        return '/bugun ' . $found[1];
+    }
     $t = strtolower($t);
     // /buyruq@botnomi → /buyruq
     $t = preg_replace('/^(\/[a-z_]+)@\S+/', '$1', $t);
@@ -520,7 +978,7 @@ function reply_for($cmd)
     $snap = snapshot_or_null();
     $map = array(
         '/hisobot' => 'cmd_current', '/smena' => 'cmd_current', '/smenalar' => 'cmd_shifts', '/xonalar' => 'cmd_rooms',
-        '/ostatka' => 'cmd_stock', '/bugun' => 'cmd_today',
+        '/ostatka' => 'cmd_stock', '/bugun' => 'cmd_today', '/matn' => 'cmd_today',
     );
     if (!isset($map[$cmd])) {
         return cmd_help();
@@ -557,6 +1015,11 @@ function handle_message($m)
         send($chat, "Siz botdan chiqdingiz. Qayta ulanish uchun kodni yuboring.");
         return;
     }
+    if (preg_match('/^\/(bugun|matn)(?: (\d+))?$/', $cmd, $found) && ($snap = snapshot_or_null()) !== null) {
+        $id = isset($found[2]) ? (int) $found[2] : null;
+        send_today($chat, $snap, $id, $found[1] === 'matn');
+        return;
+    }
     send($chat, reply_for($cmd), main_keyboard());
 }
 
@@ -572,6 +1035,26 @@ function webhook_secret()
     return substr(hash('sha256', 'wh|' . (string) (isset(cfg()['secret']) ? cfg()['secret'] : '') . '|' . (string) (isset(cfg()['token']) ? cfg()['token'] : '')), 0, 48);
 }
 
+/** Telegramdan so'raladigan yangilik turlari (webhook va getUpdates uchun) */
+function update_types()
+{
+    return array('message', 'callback_query');
+}
+
+/** Bitta yangilik: oddiy xabar yoki hisobot tugmasi */
+function handle_update($u)
+{
+    try {
+        if (isset($u['message'])) {
+            handle_message($u['message']);
+        } elseif (isset($u['callback_query'])) {
+            handle_callback($u['callback_query']);
+        }
+    } catch (Throwable $e) {
+        $GLOBALS['TG_SEND_ERR'] = 'xabarni ishlashda xato: ' . $e->getMessage();
+    }
+}
+
 function process_updates()
 {
     if (webhook_enabled()) {
@@ -579,7 +1062,7 @@ function process_updates()
     }
     $st = read_json('offset.json', array('o' => 0));
     $offset = (int) g($st, 'o', 0);
-    $res = tg('getUpdates', array('offset' => $offset, 'timeout' => 0, 'allowed_updates' => array('message')));
+    $res = tg('getUpdates', array('offset' => $offset, 'timeout' => 0, 'allowed_updates' => update_types()));
     if (!$res || empty($res['ok'])) {
         // Webhook o'rnatilgan bo'lsa getUpdates ishlamaydi — olib tashlaymiz
         if (is_array($res) && isset($res['description']) && stripos((string) $res['description'], 'webhook') !== false) {
@@ -594,12 +1077,8 @@ function process_updates()
         if (!write_json('offset.json', array('o' => $offset))) {
             return $n;
         }
-        if (isset($u['message'])) {
-            try {
-                handle_message($u['message']);
-            } catch (Throwable $e) {
-                $GLOBALS['TG_SEND_ERR'] = 'xabarni ishlashda xato: ' . $e->getMessage();
-            }
+        if (isset($u['message']) || isset($u['callback_query'])) {
+            handle_update($u);
             $n++;
         }
     }

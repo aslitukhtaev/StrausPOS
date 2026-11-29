@@ -27,7 +27,7 @@ export function ShiftSummaryView({ row }: { row: ShiftRow }) {
         {s.discounts > 0 && <div><span>Chegirma ({s.discountCount} ta)</span><b className="num">{formatMoney(s.discounts)}</b></div>}
         {s.expenses > 0 && <div><span>Xarajat</span><b className="num">{formatMoney(s.expenses)}</b></div>}
         {s.waiterPayouts + s.kitchenPayouts > 0 && <div><span>Ofitsiant/oshxonaga berilgan</span><b className="num">{formatMoney(s.waiterPayouts + s.kitchenPayouts)}</b></div>}
-        {s.debtCollected > 0 && <div><span>Eski qarzdan naqd</span><b className="num">{formatMoney(s.debtCollected)}</b></div>}
+        {s.debtPaidTotal > 0 && <div><span>Eski qarzlardan to'lovlar</span><b className="num">{formatMoney(s.debtPaidTotal)}</b></div>}
         {s.voidedCount > 0 && <div><span>Bekor qilingan ({s.voidedCount} ta)</span><b className="num">{formatMoney(s.refunds)}</b></div>}
       </div>
       <div className="shift-sum__cash" data-testid="shift-expected">

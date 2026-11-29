@@ -23,17 +23,16 @@ if (function_exists('fastcgi_finish_request')) {
 if (!is_array($u) || !isset($u['update_id'])) {
     exit;
 }
+// Tugma bosilishi navbat kutmaydi: jadval so'ralayotgan paytda ham darhol ishlaydi
+if (isset($u['callback_query'])) {
+    handle_update($u);
+    exit;
+}
 with_lock('updates.lck', function () use ($u) {
     $st = read_json('wh_last.json', array('id' => 0));
     if ((int) $u['update_id'] <= (int) g($st, 'id', 0)) {
         return; // takroriy
     }
     write_json('wh_last.json', array('id' => (int) $u['update_id']));
-    if (isset($u['message'])) {
-        try {
-            handle_message($u['message']);
-        } catch (Throwable $e) {
-            // jim
-        }
-    }
+    handle_update($u);
 });

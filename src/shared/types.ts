@@ -441,11 +441,13 @@ export interface SalesReport {
   discounts: number
   /** Nechta chekda chegirma berilgan */
   discountCount: number
+  /** Jami tushum: savdo (qarzga yozilgani ham) + eski qarzlardan to'lovlar (shu davr savdosida sanalgan qarz to'lovi qayta qo'shilmaydi). byDay ham shunday */
   total: number
+  /** cash/card/terminal: savdo to'lovlari + shu davrdagi qarz to'lovlari (filtrsiz); debt: savdoda qarzga yozilgan */
   byMethod: { cash: number; card: number; terminal: number; debt: number }
-  /** Shu davrda qarzdan undirilgan to'lovlar (kassadagi naqd = byMethod.cash + debtPayments.cash) */
+  /** Shu davrda qarzdan undirilgan to'lovlar (byMethod ichida ham bor) */
   debtPayments: { cash: number; card: number; terminal: number }
-  /** Shu davrda undirilgan qarzlar: har biri — qachon, kim, QACHONGI qarz (debtDate), usul, summa. Savdo ko'rsatkichlariga kirmaydi */
+  /** Shu davrda undirilgan qarzlar: har biri — qachon, kim, QACHONGI qarz (debtDate), usul, summa. byRoom/byStaff va savdo turlariga kirmaydi */
   debtCollections: { at: number; debtorName: string; debtDate: number; method: DebtPayMethod; amount: number }[]
   /** Shu davrda bekor qilingan hisoblar (sessions.void): soni va qaytarilgan pul (naqd qismi alohida) */
   voided: { count: number; refund: number; cashRefund: number }
@@ -708,7 +710,7 @@ export interface Shift {
 }
 
 export interface ShiftSummary {
-  /** Jami tushum (obsluga bilan; qarzga yozilganlari ham) */
+  /** Jami tushum (obsluga bilan; qarzga yozilganlari va eski qarzlardan to'lovlar ham — SalesReport.total) */
   total: number
   byMethod: { cash: number; card: number; terminal: number; debt: number }
   discounts: number
@@ -720,6 +722,8 @@ export interface ShiftSummary {
   kitchenPayouts: number
   /** Eski qarzlardan naqd undirilgan */
   debtCollected: number
+  /** Qarzlardan undirilgan jami (naqd + Click + terminal) */
+  debtPaidTotal: number
   voidedCount: number
   refunds: number
   /** Kassada bo'lishi kerak naqd = topshirilishi kerak (naqd savdo + naqd qarz undirish − qaytarilgan naqd − xarajat − berilgan pullar) */

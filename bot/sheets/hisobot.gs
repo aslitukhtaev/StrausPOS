@@ -6,7 +6,7 @@
  */
 const KALIT = 'SHU_YERGA_MAXFIY_KALIT';
 
-/** ?key=...&date=2026-11-29 → shu kunning QOLDI va TARQALADI (faqat musbatlari) yig'indisi */
+/** ?key=...&date=2026-11-29 → shu kunning NAQD, CLICK, TERMINAL va TARQALADI (faqat musbatlari) yig'indisi */
 function doGet(e) {
   const p = (e && e.parameter) || {};
   if (KALIT === 'SHU_YERGA_MAXFIY_KALIT' || p.key !== KALIT) return javob({ ok: false, error: 'kalit' });
@@ -19,17 +19,34 @@ function doGet(e) {
 
   const tz = ss.getSpreadsheetTimeZone();
   const last = sh.getLastRow();
-  const rows = last >= 5 ? sh.getRange(5, 1, last - 4, 16).getValues() : []; // A..P
-  let qoldi = 0;
+  // Tezlik: varaqda ~6000 formulali qator bor, hammasini A..P o'qish ~25 soniya oladi.
+  // Avval faqat P (Kun) ustuni o'qiladi, keyin faqat shu kunning qatorlari.
+  const shuKun = function (kun) {
+    // instanceof Date ishlatilmaydi: veb-ilovada jadvaldan kelgan sana uchun false qaytaradi
+    return Object.prototype.toString.call(kun) === '[object Date]' && Utilities.formatDate(kun, tz, 'yyyy-MM-dd') === sana;
+  };
+  const kunlar = last >= 5 ? sh.getRange(5, 16, last - 4, 1).getValues() : []; // P
+  let bosh = -1;
+  let oxir = -1;
+  kunlar.forEach(function (r, i) {
+    if (!shuKun(r[0])) return;
+    if (bosh < 0) bosh = i;
+    oxir = i;
+  });
+  const rows = bosh < 0 ? [] : sh.getRange(5 + bosh, 1, oxir - bosh + 1, 16).getValues(); // A..P
+  let naqd = 0;
+  let click = 0;
+  let terminal = 0;
   let massaj = 0;
   rows.forEach(function (r) {
-    const kun = r[15]; // P — Kun
-    if (!(kun instanceof Date) || Utilities.formatDate(kun, tz, 'yyyy-MM-dd') !== sana) return;
-    qoldi += Number(r[14]) || 0; // O — QOLDI
+    if (!shuKun(r[15])) return; // P — Kun
+    naqd += Number(r[9]) || 0; // J — NAQD
+    click += Number(r[4]) || 0; // E — CLICK
+    terminal += Number(r[5]) || 0; // F — TERMINAL
     const t = Number(r[13]) || 0; // N — TARQALADI
     if (t > 0) massaj += t;
   });
-  return javob({ ok: true, date: sana, qoldi: qoldi, massaj: massaj });
+  return javob({ ok: true, date: sana, naqd: naqd, click: click, terminal: terminal, massaj: massaj });
 }
 
 function javob(o) {

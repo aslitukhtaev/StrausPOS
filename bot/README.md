@@ -8,8 +8,12 @@ Bot serverda (hosting) ishlaydi. Kassa dasturi o'zi serverga ma'lumot yuboradi, 
 - 🕒 **Smenalar** — oxirgi 4 ta smena (kassir, vaqt, tushum, topshirilishi kerak pul)
 - 🚪 **Xonalar** — qaysi xona ochiq, necha kishi, qancha vaqt, hisob, ofitsiant
 - 🍺 **Ostatka** — bar qoldig'i (kam qolganlar birinchi)
-- 📈 **Bugun** — kunlik hisobot: Naqd (kassadagi bugungi naqd to'lovlar + jadvaldagi QOLDI), Click va Terminal (hozircha «-»),
-  Massaj (jadvaldagi tarqatiladigan), Ilhom, Uborka, Prachka. Jadvalni ulash: `sheets/hisobot.gs` boshidagi ko'rsatma,
+- 📈 **Bugun** — kunlik hisobot: Naqd, Click, Terminal (tanlangan smena + jadvalning shu sanadagi mos ustuni),
+  Massaj (jadvaldagi tarqatiladigan), Ilhom, Uborka, Prachka. Hisobot jadval va tugmali **rich xabar** bo'lib keladi:
+  avval shu kunning jami summasi eng katta smenasi chiqadi, boshqasi tugmadan tanlanadi; «✏️ Ilhom / Uborka / Prachka»
+  bosilsa raqam klaviaturasi ochiladi va shu kunning summasi o'zgartiriladi (yoki «Berilmadi»).
+  Tugmalar uchun bot yangilangach webhookni bir marta qayta yoqing (`diagnoz.php?key=...&webhook=on`).
+  Tugmasiz oddiy matn: `/matn`. Jadvalni ulash: `sheets/hisobot.gs` boshidagi ko'rsatma,
   keyin `config.php` da `sheet_url` va `sheet_key`.
 - Smena **ochilganda va yopilganda** avtomatik xabar: kassir ismi, vaqt, tushum, kassada bo'lishi kerak naqd, topshirilishi kerak pul
 
