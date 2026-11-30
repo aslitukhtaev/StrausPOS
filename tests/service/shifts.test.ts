@@ -91,7 +91,8 @@ describe('smena (kassir sessiyasi)', () => {
     clock.advanceMin(1)
     const closed = await svc.shifts.close()
     expect(closed.summary).toMatchObject({
-      total: 110_000, byMethod: { cash: 80_000, card: 20_000, terminal: 10_000, debt: 0 }, debtPaidTotal: 60_000, expectedCash: 80_000
+      total: 110_000, byMethod: { cash: 80_000, card: 20_000, terminal: 10_000, debt: 0 }, debtPaidTotal: 60_000, expectedCash: 80_000,
+      waiterShare: 0, kitchenShare: 0
     })
     // 1-smena o'zgarmaydi; Telegram nusxasida (bugun) qarz to'lovi kunning o'z savdosiga qayta qo'shilmaydi
     expect((await svc.shifts.list())[1].summary).toMatchObject({ total: 60_000, byMethod: { cash: 0, card: 0, terminal: 0, debt: 60_000 }, debtPaidTotal: 0 })

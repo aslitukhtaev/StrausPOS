@@ -250,6 +250,13 @@ describe('profit.report', () => {
     expect(r.waiterCommission).toBe(sales.byWaiter.reduce((s, w) => s + w.commission, 0))
     const kd = await svc.kitchen.daily('2026-01')
     expect(r.kitchenDue).toBe(kd.reduce((s, d) => s + d.due, 0))
+    // "To'lov turlari" dagi ulushlar ham shu raqamlar; to'lov turlari va kassa o'zgarmaydi
+    expect(sales.shares).toEqual({ waiters: r.waiterCommission, kitchen: r.kitchenDue })
+    expect(sales.shares.kitchen).toBeGreaterThan(0)
+    expect(sales.cashDrawer.expected).toBe(
+      sales.cashDrawer.sales + sales.cashDrawer.debtCollected - sales.cashDrawer.refunds - sales.cashDrawer.expenses
+        - sales.cashDrawer.waiterPayouts - sales.cashDrawer.kitchenPayouts
+    )
   })
 
   it('tannarx muzlatilgan: mahsulot tannarxi o‘zgarsa avvalgi oraliq hisoboti o‘zgarmaydi', async () => {

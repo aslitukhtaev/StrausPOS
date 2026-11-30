@@ -519,9 +519,14 @@ function CashDrawer({ s }: { s: SalesReport }) {
 function PaymentShare({ s }: { s: SalesReport }) {
   const bm = { cash: s.byMethod.cash || 0, card: s.byMethod.card || 0, terminal: s.byMethod.terminal || 0, debt: s.byMethod.debt || 0 }
   const sum = bm.cash + bm.card + bm.terminal + bm.debt
+  const shares = [
+    { label: 'Ofitsiantlar ulushi', value: s.shares?.waiters || 0 },
+    { label: 'Oshxona ulushi', value: s.shares?.kitchen || 0 }
+  ].filter((x) => x.value > 0)
+  const cost = shares.reduce((a, x) => a + x.value, 0)
   return (
     <Card title="To'lov turlari" subtitle="Ulushi, jami to'lovga nisbatan" padding="md" className="rep-pay">
-      {sum === 0 ? <Mute>To'lovlar yo'q</Mute> : (
+      {sum === 0 && cost === 0 ? <Mute>To'lovlar yo'q</Mute> : (
         <>
           <div className="rep-stack" role="img" aria-label="To'lov turlari ulushi">
             {METHODS.map((m) => bm[m.key] > 0 && (
@@ -539,6 +544,24 @@ function PaymentShare({ s }: { s: SalesReport }) {
               </div>
             ))}
           </div>
+          {cost > 0 && (
+            <div className="rep-pay__rows rep-pay__shares" data-testid="rep-shares">
+              {shares.map((x) => (
+                <div key={x.label} className="rep-pay__row">
+                  <span className="rep-pay__name">− {x.label}<span className="rep-pay__sub">Xarajat, naqddan ayiriladi</span></span>
+                  <Money value={x.value} size="md" currency={false} tone="muted" />
+                </div>
+              ))}
+              <div className="rep-pay__row">
+                <span className="rep-pay__name">Naqd qoldiq</span>
+                <Money value={bm.cash - cost} size="md" currency={false} />
+              </div>
+              <div className="rep-pay__row">
+                <span className="rep-pay__name">Jami qoldiq<span className="rep-pay__sub">Naqd qoldiq + Click + terminal</span></span>
+                <Money value={bm.cash - cost + bm.card + bm.terminal} size="md" currency={false} />
+              </div>
+            </div>
+          )}
         </>
       )}
     </Card>

@@ -447,6 +447,8 @@ export interface SalesReport {
   byMethod: { cash: number; card: number; terminal: number; debt: number }
   /** Shu davrda qarzdan undirilgan to'lovlar (byMethod ichida ham bor) */
   debtPayments: { cash: number; card: number; terminal: number }
+  /** Shu davrda hisoblangan ulushlar (filtrsiz) — naqddan ayiriladigan xarajat sifatida ko'rsatiladi; byMethod va cashDrawer ga ta'sir qilmaydi */
+  shares: { waiters: number; kitchen: number }
   /** Shu davrda undirilgan qarzlar: har biri — qachon, kim, QACHONGI qarz (debtDate), usul, summa. byRoom/byStaff va savdo turlariga kirmaydi */
   debtCollections: { at: number; debtorName: string; debtDate: number; method: DebtPayMethod; amount: number }[]
   /** Shu davrda bekor qilingan hisoblar (sessions.void): soni va qaytarilgan pul (naqd qismi alohida) */
@@ -724,6 +726,9 @@ export interface ShiftSummary {
   debtCollected: number
   /** Qarzlardan undirilgan jami (naqd + Click + terminal) */
   debtPaidTotal: number
+  /** Hisoblangan ofitsiantlar va oshxona ulushi (SalesReport.shares) */
+  waiterShare: number
+  kitchenShare: number
   voidedCount: number
   refunds: number
   /** Kassada bo'lishi kerak naqd = topshirilishi kerak (naqd savdo + naqd qarz undirish − qaytarilgan naqd − xarajat − berilgan pullar) */

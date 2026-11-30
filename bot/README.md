@@ -12,6 +12,9 @@ Bot serverda (hosting) ishlaydi. Kassa dasturi o'zi serverga ma'lumot yuboradi, 
   Massaj (jadvaldagi tarqatiladigan), Ilhom, Uborka, Prachka. Hisobot jadval va tugmali **rich xabar** bo'lib keladi:
   avval shu kunning jami summasi eng katta smenasi chiqadi, boshqasi tugmadan tanlanadi; «✏️ Ilhom / Uborka / Prachka»
   bosilsa raqam klaviaturasi ochiladi va shu kunning summasi o'zgartiriladi (yoki «Berilmadi»).
+  Hisob: massaj, Ilhom, uborka, prachka va qo'shilgan xarajatlar **naqddan ayiriladi** — «Naqd qoldiq», keyin
+  «Jami» = naqd qoldiq + Click + Terminal. «➕ Xarajat» bilan bir kunga 5 tagacha xarajat qo'shiladi
+  (chatga «Gaz 50000» deb yozish yoki tugmalarda summa terish); ustiga bosib o'zgartiriladi yoki o'chiriladi.
   Tugmalar uchun bot yangilangach webhookni bir marta qayta yoqing (`diagnoz.php?key=...&webhook=on`).
   Tugmasiz oddiy matn: `/matn`. Jadvalni ulash: `sheets/hisobot.gs` boshidagi ko'rsatma,
   keyin `config.php` da `sheet_url` va `sheet_key`.

@@ -182,7 +182,9 @@ $w = $sent[count($sent) - 1];
 $mid = count($sent);
 $html = $w['rich_message']['html'];
 check(!isset($w['reply_markup']) && strpos($html, '<table bordered striped>') !== false, 'rich xabar (tahrirlash mumkin bo\'lishi uchun reply klaviaturasiz)');
-check(array_values(cells($w)) === array('3 950 000', '790 000', '0', '125 000', '500 000', '1 500 000', '200 000'), 'rich xabar raqamlari');
+// Xarajat: 125 000 + 500 000 + 1 500 000 + 200 000 = 2 325 000; naqd qoldiq 3 950 000 − 2 325 000; jami + 790 000
+check(array_values(cells($w)) === array('3 950 000', '790 000', '0', '125 000', '500 000', '1 500 000', '200 000', '2 325 000', '1 625 000', '2 415 000'), 'rich xabar raqamlari');
+check(strpos($html, '<th colspan="2">') !== false && strpos($html, 'data="xn"') !== false, 'xarajatlar bo\'limi va tugmasi');
 check(substr_count($html, 'data="k:') === 2 && substr_count($html, 'data="e:') === 3, 'smena va o\'zgartirish tugmalari');
 $r = tap('k:2', $mid);
 check(cells($r['edit'])['💵 Naqd'] === '3 900 000' && strpos($r['edit']['rich_message']['html'], '✅ №2') !== false, 'smena almashtirildi');
@@ -219,6 +221,86 @@ check(tap('k:999', $mid)['answer'] === 'Smena topilmadi', 'yo\'q smena rad etild
 check(strpos(tap('e:i', 999999)['answer'], 'Eski hisobot') === 0, 'noma\'lum xabar');
 $r = tap('e:i', $mid, 555);
 check($r['answer'] === 'Ruxsat yo\'q' && $r['edit'] === null, 'begona chat o\'zgartira olmaydi');
+// Xarajatlar. Hozir: massaj 125 000, Ilhom 600 000, uborka yo'q, prachka 250 000; №2 naqd 3 900 000, Click 700 000
+check(parse_expense('Gaz 50 000') === array('Gaz', '50000') && parse_expense('50000') === array('', '50000')
+    && parse_expense('Gaz') === array('Gaz', '') && parse_expense('Taksi 2 kishi: 30.000 so\'m') === array('Taksi 2 kishi', '30000')
+    && parse_expense('Qavat 2 30000') === array('Qavat 2', '30000'), 'matndan nom va summa');
+function say($text, $chat = 111)
+{
+    global $updates, $id;
+    $updates = array(msg($id++, $chat, $text));
+    process_updates();
+}
+function lastView()
+{
+    global $sent;
+    return array(count($sent), $sent[count($sent) - 1]);
+}
+// Tugmalarda summa terib
+tap('xn', $mid);
+tap('d:5', $mid);
+tap('d:000', $mid);
+$r = tap('ok', $mid);
+check($r['answer'] === 'Saqlandi ✅' && cells($r['edit'])['📌 Xarajat 1'] === '5 000', 'tugmalar bilan xarajat');
+// Chatga nomi va summasi bilan
+tap('xn', $mid);
+say('Gaz 50 000');
+list($mid2, $msg2) = lastView();
+check(cells($msg2)['📌 Gaz'] === '50 000', 'chatdan xarajat — yangi hisobot yuborildi');
+check(cells($msg2)['🧾 Xarajatlar jami'] === '1 030 000' && cells($msg2)['💵 Naqd qoldiq'] === '2 870 000' && cells($msg2)['💰 Jami'] === '3 570 000', 'xarajat naqddan ayrildi, jami');
+$before = count($sent);
+say('Svet 10000');
+check(count(day_expenses('2026-11-29')) === 2 && strpos($sent[count($sent) - 1]['text'], 'Tugmalar') !== false, 'oyna yopiq bo\'lsa matn xarajat bo\'lmaydi');
+// Avval nomi, keyin summasi
+tap('xn', $mid2);
+say('Suv');
+list($mid3, $msg3) = lastView();
+check(strpos($msg3['rich_message']['html'], 'Nomi: Suv') !== false && count(day_expenses('2026-11-29')) === 2, 'faqat nom — summa kutiladi');
+say('7000');
+list($mid4, $msg4) = lastView();
+check(cells($msg4)['📌 Suv'] === '7 000', 'keyin summa — saqlandi');
+// 5 tagacha
+foreach (array('To\'rt 1', 'Besh 1') as $t) {
+    tap('xn', $mid4);
+    say($t);
+    list($mid4, $msg4) = lastView();
+}
+check(count(day_expenses('2026-11-29')) === 5 && strpos($msg4['rich_message']['html'], 'data="xn"') === false, '5 ta — qo\'shish tugmasi yo\'qoladi');
+check(strpos(tap('xn', $mid4)['answer'], '5 tadan ortiq') !== false, '6-chisi rad etiladi');
+// O'zgartirish va o'chirish
+$ids = array_column(day_expenses('2026-11-29'), 'id');
+tap('xe:' . $ids[1], $mid4);
+foreach (array('x', 'x', 'x', 'x', 'x', 'd:8', 'd:000') as $k) {
+    tap($k, $mid4);
+}
+$r = tap('ok', $mid4);
+check(cells($r['edit'])['📌 Gaz'] === '8 000' && count(day_expenses('2026-11-29')) === 5, 'xarajat o\'zgartirildi');
+tap('xe:' . $ids[0], $mid4);
+$r = tap('no', $mid4);
+check($r['answer'] === 'O\'chirildi' && !isset(cells($r['edit'])['📌 Xarajat 1']) && count(day_expenses('2026-11-29')) === 4, 'xarajat o\'chirildi');
+check(strpos(tap('xe:' . $ids[0], $mid4)['answer'], 'o\'chirilgan') !== false, 'o\'chirilgan xarajat');
+// Tugma bosilsa matn kutish bekor bo'ladi
+tap('xn', $mid4);
+say('📊 Joriy smena');
+say('Gaz 1000');
+check(count(day_expenses('2026-11-29')) === 4, 'boshqa tugmadan keyin matn yozilmaydi');
+check(day_expenses('2026-12-01') === array(), 'xarajat faqat shu kunga');
+check(strpos(cmd_today($snap), '📌 Suv: 7 000') !== false && strpos(cmd_today($snap), '💰 Jami: ') !== false, 'matn ko\'rinishida xarajat va jami');
+$none = build_report($snap, array('date' => '2026-11-29', 'shift' => 1, 'sheet' => null));
+check($none['cost'] === null && $none['total'] === null, 'jadval javobsiz — jami "-"');
+@unlink(data_path('expenses.json'));
+// Ofitsiant va oshxona ulushi smena xulosasidan
+$old = build_report($snap, array('date' => '2026-11-29', 'shift' => 2, 'sheet' => array('naqd' => 0, 'click' => 0, 'terminal' => 0, 'massaj' => 0)));
+$with = $snap;
+foreach ($with['shifts'] as $i => $sh) {
+    if ($sh['shift']['id'] === 2) {
+        $with['shifts'][$i]['summary']['waiterShare'] = 15000;
+        $with['shifts'][$i]['summary']['kitchenShare'] = 40000;
+    }
+}
+$new = build_report($with, array('date' => '2026-11-29', 'shift' => 2, 'sheet' => array('naqd' => 0, 'click' => 0, 'terminal' => 0, 'massaj' => 0)));
+check($old['shares'] === array() && $new['cost'] === $old['cost'] + 55000 && $new['left'] === $old['left'] - 55000, 'ulushlar naqddan ayriladi');
+check(strpos(report_text($new), '🤵 Ofitsiantlar ulushi: 15 000') !== false && strpos(report_text($new), '🍳 Oshxona ulushi: 40 000') !== false, 'ulushlar alohida qator');
 // Rich qabul qilinmasa — oddiy matn, tugmalar xabar ostida
 $GLOBALS['NO_RICH'] = true;
 $updates = array(msg($id++, 111, '📈 Bugun'));

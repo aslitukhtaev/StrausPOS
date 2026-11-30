@@ -538,7 +538,8 @@ function screen($report, $view)
         return $v === null ? '-' : money($v);
     };
     if (!empty($view['pad'])) {
-        $field = FIELDS[$view['pad']['f']];
+        $pad = $view['pad'];
+        $expense = $pad['f'] === 'x';
         $buttons = array();
         foreach (array(array('1', '2', '3'), array('4', '5', '6'), array('7', '8', '9'), array('000', '0', '⌫')) as $keys) {
             $row = array();
@@ -547,29 +548,43 @@ function screen($report, $view)
             }
             $buttons[] = $row;
         }
-        $buttons[] = array(button('❌ Berilmadi', 'no', 'danger'), button('✅ Saqlash', 'ok', 'success'));
+        $last = array(button('✅ Saqlash', 'ok', 'success'));
+        if (!$expense) {
+            array_unshift($last, button('❌ Berilmadi', 'no', 'danger'));
+        } elseif ($pad['id'] !== null) {
+            array_unshift($last, button('🗑 O\'chirish', 'no', 'danger'));
+        }
+        $buttons[] = $last;
         $buttons[] = array(button('⬅️ Orqaga', 'b'));
+        if ($expense) {
+            $title = ($pad['id'] === null ? '📌 Yangi xarajat' : '📌 Xarajat') . ' · ' . $date;
+            $note = 'Nomi: ' . ($pad['n'] !== '' ? $pad['n'] : '—') . '. Nomi va summani chatga yozsa ham bo\'ladi, masalan: Gaz 50000';
+        } else {
+            $field = FIELDS[$pad['f']];
+            $title = $field[0] . ' · ' . $date;
+            $note = 'Hozir: ' . $show($report['values'][$field[1]]);
+        }
         return array(
-            'title' => $field[0] . ' · ' . $date,
-            'note' => 'Hozir: ' . $show($report['values'][$field[1]]),
+            'title' => $title,
+            'note' => $note,
             'table' => null,
-            'big' => '✍️ ' . money((int) $view['pad']['v']),
+            'big' => '✍️ ' . money((int) $pad['v']),
             'buttons' => $buttons,
         );
     }
-    $v = $report['values'];
-    $table = array(
-        array('💵 Naqd', $show($v['naqd'])),
-        array('💳 Click', $show($v['click'])),
-        array('🏧 Terminal', $show($v['terminal'])),
-        array('💆 Massaj', $show($v['massaj'])),
-    );
     $edit = array();
     foreach (FIELDS as $f => $field) {
-        $table[] = array($field[0], $show($v[$field[1]]));
         $edit[] = button('✏️ ' . substr($field[0], strpos($field[0], ' ') + 1), 'e:' . $f);
     }
     $buttons = array($edit);
+    $chips = array();
+    foreach ($report['expenses'] as $x) {
+        $chips[] = button('✏️ ' . $x['n'] . ' · ' . money($x['v']), 'xe:' . $x['id']);
+    }
+    $buttons = array_merge($buttons, array_chunk($chips, 2));
+    if (count($report['expenses']) < MAX_EXPENSES) {
+        $buttons[] = array(button('➕ Xarajat', 'xn', 'success'));
+    }
     $row = $report['row'];
     if (count($report['shifts']) > 1) {
         $chips = array();
@@ -586,7 +601,7 @@ function screen($report, $view)
     return array(
         'title' => '📈 Kunlik hisobot · ' . $date,
         'note' => $row === null ? 'Smena yo\'q' : '🕒 Smena №' . $row['shift']['id'] . ' · ' . shift_hours($row['shift']) . ' · ' . g($row['shift'], 'openedByName', '—'),
-        'table' => $table,
+        'table' => report_rows($report),
         'big' => null,
         'buttons' => $buttons,
     );
@@ -602,7 +617,9 @@ function screen_html($screen)
     if ($screen['table'] !== null) {
         $h .= '<table bordered striped>';
         foreach ($screen['table'] as $r) {
-            $h .= '<tr><td>' . $e($r[0]) . '</td><td align="right"><b>' . $e($r[1]) . '</b></td></tr>';
+            $h .= $r[1] === null // bo'lim sarlavhasi
+                ? '<tr><th colspan="2">' . $e($r[0]) . '</th></tr>'
+                : '<tr><td>' . $e($r[0]) . '</td><td align="right"><b>' . $e($r[1]) . '</b></td></tr>';
         }
         $h .= '</table>';
     }
@@ -624,9 +641,7 @@ function screen_html($screen)
 function screen_plain($screen)
 {
     $L = array($screen['title'], $screen['note'], '');
-    foreach ((array) $screen['table'] as $r) {
-        $L[] = $r[0] . ': ' . $r[1];
-    }
+    $L = array_merge($L, row_lines((array) $screen['table']));
     if ($screen['big'] !== null) {
         $L[] = $screen['big'];
     }
@@ -642,7 +657,7 @@ function screen_params($screen, $rich)
     return array('text' => screen_plain($screen), 'reply_markup' => array('inline_keyboard' => $screen['buttons']));
 }
 
-/** Tugmali hisobotni yuborish; tugmalar ishlashi uchun xabar ma'lumoti views.json da saqlanadi */
+/** Tugmali hisobotni yuborish; tugmalar ishlashi uchun xabar ma'lumoti views.json da saqlanadi. Natija: xabar raqami yoki null */
 function send_report($chat, $snap, $view)
 {
     $screen = screen(build_report($snap, $view), $view);
@@ -658,18 +673,155 @@ function send_report($chat, $snap, $view)
     }
     if (empty($r['ok']) || !isset($r['result']['message_id'])) {
         $GLOBALS['TG_SEND_ERR'] = 'hisobot yuborilmadi: ' . json_encode($r, JSON_UNESCAPED_UNICODE);
-        return;
+        return null;
     }
     with_lock('views.lck', function () use ($chat, $r, $view) {
         $views = read_json('views.json', array());
         $views[$chat . ':' . $r['result']['message_id']] = $view;
         write_json('views.json', array_slice($views, -200, null, true));
     });
+    return $r['result']['message_id'];
+}
+
+/* ───────────── Xarajatlar ───────────── */
+
+const MAX_EXPENSES = 5;
+
+/** Shu kunga qo'shilgan xarajatlar: array(array('id' => ..., 'n' => nomi, 'v' => summa), ...) */
+function day_expenses($date)
+{
+    $all = read_json('expenses.json', array());
+    return isset($all[$date]) ? array_values($all[$date]) : array();
 }
 
 /**
- * Hisobot tugmasi bosildi: "k:12" smena, "e:i" summani o'zgartirish (i/u/p), "d:7" raqam, "x" o'chirish,
- * "ok" saqlash, "no" berilmadi, "b" orqaga.
+ * Xarajatni saqlash ($pad: id — o'zgartirilayotgani yoki null, n — nomi, v — summa; $delete — o'chirish).
+ * Natija: '' — bo'ldi, aks holda xato matni. views.lck ostida chaqiriladi.
+ */
+function save_expense($date, $pad, $delete = false)
+{
+    $all = read_json('expenses.json', array());
+    $list = isset($all[$date]) ? array_values($all[$date]) : array();
+    $at = null;
+    foreach ($list as $i => $x) {
+        if ($x['id'] === $pad['id']) {
+            $at = $i;
+        }
+    }
+    if ($pad['id'] !== null && $at === null) {
+        return 'Bu xarajat allaqachon o\'chirilgan';
+    }
+    if ($delete) {
+        if ($at !== null) {
+            array_splice($list, $at, 1);
+        }
+    } else {
+        if ($at === null && count($list) >= MAX_EXPENSES) {
+            return 'Bir kunga ' . MAX_EXPENSES . ' tadan ortiq xarajat qo\'shib bo\'lmaydi';
+        }
+        $item = array(
+            'id' => $at === null ? bin2hex(random_bytes(3)) : $pad['id'],
+            'n' => $pad['n'] !== '' ? $pad['n'] : 'Xarajat ' . (($at === null ? count($list) : $at) + 1),
+            'v' => (int) $pad['v'],
+        );
+        if ($at === null) {
+            $list[] = $item;
+        } else {
+            $list[$at] = $item;
+        }
+    }
+    $all[$date] = $list;
+    return write_json('expenses.json', $all) ? '' : 'Saqlab bo\'lmadi';
+}
+
+/** Chatga yozilgan matn: "Gaz 50 000" → array('Gaz', '50000'), "50000" → array('', '50000'), "Gaz" → array('Gaz', '') */
+function parse_expense($text)
+{
+    $t = trim(preg_replace('/\s+/u', ' ', $text));
+    $name = $t;
+    $sum = '';
+    if (preg_match('/^(.*?)(?:^|[\s:=\-—]+)(\d{1,3}(?:[ .,\']\d{3})+|\d+)(?: ?so[\'ʻ‘’]?m)?$/iu', $t, $found)) {
+        $name = trim($found[1]);
+        $sum = ltrim(preg_replace('/\D/', '', $found[2]), '0');
+    }
+    preg_match('/^.{0,30}/u', $name, $cut);
+    return array(trim($cut[0]), $sum);
+}
+
+/** Qaysi chatda xarajat oynasi ochiq (yozilgan matn shu xarajatga tegishli). $messageId null — yopildi */
+function expense_waiting($chat, $messageId)
+{
+    $all = read_json('pending.json', array());
+    if ($messageId === null) {
+        if (!isset($all[$chat])) {
+            return;
+        }
+        unset($all[$chat]);
+    } else {
+        $all[$chat] = array('mid' => $messageId, 'at' => time());
+    }
+    write_json('pending.json', $all);
+}
+
+/** Xarajat oynasi ochiqligida chatga yozilgan matn. true — matn ishlatildi */
+function handle_expense_text($chat, $text)
+{
+    $next = with_lock('views.lck', function () use ($chat, $text) {
+        $all = read_json('pending.json', array());
+        if (!isset($all[$chat]) || time() - (int) $all[$chat]['at'] > 900) {
+            return null;
+        }
+        $key = $chat . ':' . $all[$chat]['mid'];
+        $views = read_json('views.json', array());
+        $snap = snapshot_or_null();
+        if ($snap === null || !isset($views[$key]['pad']['f']) || $views[$key]['pad']['f'] !== 'x') {
+            return null;
+        }
+        $view = $views[$key];
+        $pad = $view['pad'];
+        list($name, $sum) = parse_expense($text);
+        if (strlen($sum) > 9) {
+            return array('error' => 'Summa juda katta. Qaytadan yozing.');
+        }
+        if ($name !== '') {
+            $pad['n'] = $name;
+        }
+        if ($sum !== '') {
+            $pad['v'] = $sum;
+            $error = save_expense($view['date'], $pad);
+            if ($error !== '') {
+                return array('error' => $error);
+            }
+            $pad = null;
+        }
+        // Eski xabar asosiy ko'rinishga qaytadi, davomi pastdagi yangi xabarda
+        $old = array_merge($view, array('pad' => null));
+        $views[$key] = $old;
+        write_json('views.json', $views);
+        tg('editMessageText', array('chat_id' => $chat, 'message_id' => $all[$chat]['mid'])
+            + screen_params(screen(build_report($snap, $old), $old), !empty($old['rich'])), 8);
+        expense_waiting($chat, null);
+        return array('snap' => $snap, 'view' => array_merge($view, array('pad' => $pad)));
+    });
+    if ($next === null) {
+        return false;
+    }
+    if (isset($next['error'])) {
+        send($chat, $next['error']);
+        return true;
+    }
+    $mid = send_report($chat, $next['snap'], $next['view']);
+    if ($mid !== null && $next['view']['pad'] !== null) {
+        with_lock('views.lck', function () use ($chat, $mid) {
+            expense_waiting($chat, $mid);
+        });
+    }
+    return true;
+}
+
+/**
+ * Hisobot tugmasi bosildi: "k:12" smena, "e:i" summani o'zgartirish (i/u/p), "xn" yangi xarajat, "xe:ID" xarajatni
+ * o'zgartirish, "d:7" raqam, "x" o'chirish, "ok" saqlash, "no" berilmadi / xarajatni o'chirish, "b" orqaga.
  */
 function handle_callback($q)
 {
@@ -702,6 +854,21 @@ function handle_callback($q)
             $pad = null;
         } elseif (preg_match('/^e:([iup])$/', $data, $found)) {
             $pad = array('f' => $found[1], 'v' => '');
+        } elseif ($data === 'xn') {
+            if (count(day_expenses($view['date'])) >= MAX_EXPENSES) {
+                return 'Bir kunga ' . MAX_EXPENSES . ' tadan ortiq xarajat qo\'shib bo\'lmaydi';
+            }
+            $pad = array('f' => 'x', 'v' => '', 'n' => '', 'id' => null);
+        } elseif (preg_match('/^xe:([0-9a-f]+)$/', $data, $found)) {
+            $pad = null;
+            foreach (day_expenses($view['date']) as $x) {
+                if ($x['id'] === $found[1]) {
+                    $pad = array('f' => 'x', 'v' => (string) $x['v'], 'n' => $x['n'], 'id' => $x['id']);
+                }
+            }
+            if ($pad === null) {
+                return 'Bu xarajat allaqachon o\'chirilgan';
+            }
         } elseif ($data === 'b') {
             $pad = null;
         } elseif ($pad !== null && preg_match('/^d:(\d|000)$/', $data, $found)) {
@@ -715,13 +882,21 @@ function handle_callback($q)
             if ($data === 'ok' && $pad['v'] === '') {
                 return 'Avval summani tering';
             }
-            $extras = read_json('extras.json', array());
-            $extras[$view['date']][$pad['f']] = $data === 'ok' ? (int) $pad['v'] : 0;
-            if (!write_json('extras.json', $extras)) {
-                return 'Saqlab bo\'lmadi';
+            if ($pad['f'] === 'x') {
+                $error = save_expense($view['date'], $pad, $data === 'no');
+                if ($error !== '') {
+                    return $error;
+                }
+                $done = $data === 'ok' ? 'Saqlandi ✅' : 'O\'chirildi';
+            } else {
+                $extras = read_json('extras.json', array());
+                $extras[$view['date']][$pad['f']] = $data === 'ok' ? (int) $pad['v'] : 0;
+                if (!write_json('extras.json', $extras)) {
+                    return 'Saqlab bo\'lmadi';
+                }
+                $done = 'Saqlandi ✅';
             }
             $pad = null;
-            $done = 'Saqlandi ✅';
         } elseif (!in_array($data, array('x', 'ok', 'no'), true) && strpos($data, 'd:') !== 0) {
             return 'Xato so\'rov';
         }
@@ -730,6 +905,7 @@ function handle_callback($q)
         if (!write_json('views.json', $views)) {
             return 'Saqlab bo\'lmadi';
         }
+        expense_waiting($chat, $pad !== null && $pad['f'] === 'x' ? $mid : null);
         $r = tg('editMessageText', array('chat_id' => $chat, 'message_id' => $mid)
             + screen_params(screen(build_report($snap, $view), $view), !empty($view['rich'])), 8);
         $same = isset($r['description']) && stripos((string) $r['description'], 'not modified') !== false;
@@ -841,7 +1017,9 @@ function day_extras($date)
 
 /**
  * Hisobot: $view = array('date' => 'Y-m-d', 'shift' => id yoki null, 'sheet' => jadval javobi yoki null).
- * Natija: sana, shu kunning smenalari, tanlangan smena va 7 ta ko'rsatkich (null — "-").
+ * Natija: sana, shu kunning smenalari, tanlangan smena, 7 ta ko'rsatkich, qo'shilgan xarajatlar va hisob:
+ * cost — jami xarajat (massaj + Ilhom + uborka + prachka + qo'shilganlar), left — naqd minus xarajat,
+ * total — left + click + terminal. null — "-" (jadval javob bermagan).
  */
 function build_report($snap, $view)
 {
@@ -861,20 +1039,89 @@ function build_report($snap, $view)
         return $sheet === null ? null : (int) (g($m, $method) + $sheet[$column]);
     };
     $x = day_extras($date);
+    $values = array(
+        'naqd' => $sum('cash', 'naqd'),
+        'click' => $sum('card', 'click'),
+        'terminal' => $sum('terminal', 'terminal'),
+        'massaj' => $sheet === null ? null : (int) $sheet['massaj'],
+        'ilhom' => $x['i'],
+        'uborka' => $x['u'],
+        'prachka' => $x['p'],
+    );
+    $expenses = day_expenses($date);
+    // Tanlangan smenaning ofitsiant va oshxona ulushi (dasturning eski versiyasi yubormaydi — qator ko'rsatilmaydi)
+    $s = $row === null ? array() : g($row, 'summary', array());
+    $shares = array();
+    foreach (array('waiterShare' => '🤵 Ofitsiantlar ulushi', 'kitchenShare' => '🍳 Oshxona ulushi') as $k => $label) {
+        if (isset($s[$k])) {
+            $shares[] = array('n' => $label, 'v' => (int) $s[$k]);
+        }
+    }
+    $cost = $left = $total = null;
+    if ($sheet !== null) {
+        $cost = $values['massaj'] + (int) $x['i'] + (int) $x['u'] + (int) $x['p'] + (int) array_sum(array_column($expenses, 'v'))
+            + (int) array_sum(array_column($shares, 'v'));
+        $left = $values['naqd'] - $cost;
+        $total = $left + $values['click'] + $values['terminal'];
+    }
     return array(
         'date' => $date,
         'shifts' => $list,
         'row' => $row,
-        'values' => array(
-            'naqd' => $sum('cash', 'naqd'),
-            'click' => $sum('card', 'click'),
-            'terminal' => $sum('terminal', 'terminal'),
-            'massaj' => $sheet === null ? null : (int) $sheet['massaj'],
-            'ilhom' => $x['i'],
-            'uborka' => $x['u'],
-            'prachka' => $x['p'],
-        ),
+        'values' => $values,
+        'expenses' => $expenses,
+        'shares' => $shares,
+        'cost' => $cost,
+        'left' => $left,
+        'total' => $total,
     );
+}
+
+/** Hisobot jadvali: array(nom, qiymat); qiymati null bo'lgan qator — bo'lim sarlavhasi */
+function report_rows($report)
+{
+    $show = function ($v) {
+        return $v === null ? '-' : money($v);
+    };
+    $v = $report['values'];
+    $rows = array(
+        array('💵 Naqd', $show($v['naqd'])),
+        array('💳 Click', $show($v['click'])),
+        array('🏧 Terminal', $show($v['terminal'])),
+        array('➖ Xarajatlar (naqddan)', null),
+        array('💆 Massaj', $show($v['massaj'])),
+        array('👤 Ilhom', $show($v['ilhom'])),
+        array('🧹 Uborka', $show($v['uborka'])),
+        array('🧺 Prachka', $show($v['prachka'])),
+    );
+    foreach ($report['shares'] as $x) {
+        $rows[] = array($x['n'], money($x['v']));
+    }
+    foreach ($report['expenses'] as $x) {
+        $rows[] = array('📌 ' . $x['n'], money($x['v']));
+    }
+    array_push(
+        $rows,
+        array('🧾 Xarajatlar jami', $show($report['cost'])),
+        array('📊 Yakun', null),
+        array('💵 Naqd qoldiq', $show($report['left'])),
+        array('💰 Jami', $show($report['total']))
+    );
+    return $rows;
+}
+
+function row_lines($rows)
+{
+    $L = array();
+    foreach ($rows as $r) {
+        if ($r[1] === null) {
+            $L[] = '';
+            $L[] = $r[0];
+        } else {
+            $L[] = $r[0] . ': ' . $r[1];
+        }
+    }
+    return $L;
 }
 
 /** Hisobotning matn ko'rinishi */
@@ -886,11 +1133,7 @@ function report_text($report)
         $L[] = '🕒 Smena №' . $row['shift']['id'] . ' · ' . shift_hours($row['shift']) . ' · ' . g($row['shift'], 'openedByName', '—');
     }
     $L[] = '';
-    $labels = array('💵 Naqd', '💳 Click', '🏧 Terminal', '💆 Massaj', '👤 Ilhom', '🧹 Uborka', '🧺 Prachka');
-    foreach (array_values($report['values']) as $i => $v) {
-        $L[] = $labels[$i] . ': ' . ($v === null ? '-' : money($v));
-    }
-    return implode("\n", $L);
+    return implode("\n", array_merge($L, row_lines(report_rows($report))));
 }
 
 /** "Bugun" matni: tanlangan smena + shu kunning Google jadvali + kunlik summalar */
@@ -1014,6 +1257,16 @@ function handle_message($m)
         chat_remove($chat);
         send($chat, "Siz botdan chiqdingiz. Qayta ulanish uchun kodni yuboring.");
         return;
+    }
+    if ($text !== '' && substr($cmd, 0, 1) !== '/') {
+        if (handle_expense_text($chat, $text)) {
+            return;
+        }
+    } elseif ($cmd !== '') {
+        // Boshqa tugma/buyruq bosildi — keyingi matn xarajatga yozilmaydi
+        with_lock('views.lck', function () use ($chat) {
+            expense_waiting($chat, null);
+        });
     }
     if (preg_match('/^\/(bugun|matn)(?: (\d+))?$/', $cmd, $found) && ($snap = snapshot_or_null()) !== null) {
         $id = isset($found[2]) ? (int) $found[2] : null;

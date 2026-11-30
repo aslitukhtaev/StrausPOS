@@ -2062,6 +2062,8 @@ export class PosService implements PosApi {
       kitchenPayouts: x.cashDrawer.kitchenPayouts,
       debtCollected: x.cashDrawer.debtCollected,
       debtPaidTotal: x.debtPayments.cash + x.debtPayments.card + x.debtPayments.terminal,
+      waiterShare: x.shares.waiters,
+      kitchenShare: x.shares.kitchen,
       voidedCount: x.voided.count,
       refunds: x.voided.refund,
       expectedCash: x.cashDrawer.expected
@@ -2824,6 +2826,7 @@ export class PosService implements PosApi {
       total: 0,
       byMethod: { cash: 0, card: 0, terminal: 0, debt: 0 },
       debtPayments: { cash: 0, card: 0, terminal: 0 },
+      shares: { waiters: 0, kitchen: 0 },
       debtCollections: [],
       voided: { count: 0, refund: 0, cashRefund: 0 },
       cashDrawer: { sales: 0, debtCollected: 0, refunds: 0, expenses: 0, waiterPayouts: 0, kitchenPayouts: 0, expected: 0 },
@@ -2909,6 +2912,11 @@ export class PosService implements PosApi {
     const cashSales = report.byMethod.cash
     // Qarz to'lovlari ham tushum (filtrsiz hisobotda): har biri o'z to'lov usuliga qo'shiladi
     if (!fMethod && !isInt(filter?.roomId) && !isInt(filter?.cashierId)) {
+      // Hisoblangan ulushlar (berilgan-berilmaganidan qat'i nazar) — oshxona va ofitsiantlar bo'limlari bilan bir xil manba
+      report.shares.waiters = byWaiter.reduce((a, w) => a + w.commission, 0)
+      report.shares.kitchen = allSessions.reduce(
+        (a, s) => a + (s.kitchen_sales && s.kitchen_sales > 0 ? waiterCommission(s.kitchen_sales, s.kitchen_share_pct ?? 100) : 0), 0
+      )
       for (const m of DEBT_PAY_METHODS) report.byMethod[m] += report.debtPayments[m]
       // Jami tushumga — shu davr savdosida hali sanalmagan qarzlar to'lovi (aks holda bitta pul ikki marta sanaladi)
       const counted = new Set(ids)
