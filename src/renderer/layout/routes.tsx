@@ -27,7 +27,7 @@ const META: Record<ScreenId, { label: string; icon: IconName; permission?: Permi
   rooms: { label: 'Xonalar', icon: 'rooms' },
   sale: { label: 'Bar savdo', icon: 'receipt', permission: 'bar.sale' },
   bar: { label: 'Bar', icon: 'bar', permission: 'stock.manage' },
-  debts: { label: 'Qarzlar', icon: 'debts', permission: 'debt.manage' },
+  debts: { label: 'Qarzlar', icon: 'debts', permission: 'debt.view' },
   reports: { label: 'Hisobot', icon: 'reports', permission: 'reports.view' },
   expenses: { label: 'Xarajatlar', icon: 'wallet', permission: 'expense.view' },
   history: { label: 'Tarix', icon: 'clock', permission: 'history.view' },

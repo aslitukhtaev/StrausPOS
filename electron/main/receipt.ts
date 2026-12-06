@@ -144,7 +144,8 @@ export interface KitchenTicketData {
   orderNo: number
   /** Xona nomi; xonasiz bar savdosi — "Bar" */
   roomName: string
-  items: { name: string; qty: number }[]
+  /** price — qator sotilgan narx (order_lines.unit_price); eski jurnal yozuvlarida yo'q (narxsiz chiqadi) */
+  items: { name: string; qty: number; price?: number }[]
   /** Olib boruvchi ofitsiant (yo'q bo'lsa null) */
   waiterName: string | null
   /** Kim qo'shdi: "Ali (Kassir)" */
@@ -152,7 +153,7 @@ export interface KitchenTicketData {
   at: number
 }
 
-/** Oshxona cheki HTML: katta shrift, narxsiz (oshxona uchun faqat nima va qancha). */
+/** Oshxona cheki HTML: katta shrift; har qatorda miqdor × sotuv narxi = summa, pastda jami (narxi yo'q eski yozuvlar narxsiz). */
 export function renderKitchenHtml(data: KitchenTicketData & { paperWidth: 58 | 80 }): string {
   const width = data.paperWidth === 58 ? 58 : 80
   const contentMm = width === 58 ? 48 : 72
@@ -165,10 +166,23 @@ export function renderKitchenHtml(data: KitchenTicketData & { paperWidth: 58 | 8
   if (data.kind === 'reprint') parts.push('<div class="center">(qayta chop etildi)</div>')
   parts.push(`<div class="center room">${e(data.roomName)}</div>`)
   parts.push('<div class="sep"></div>')
+  const cancel = data.kind === 'cancel'
+  let total = 0
+  let priced = false
   for (const it of data.items) {
-    parts.push(`<div class="item"><span class="q">${data.kind === 'cancel' ? '−' : ''}${it.qty} ×</span> <span class="n">${e(it.name)}</span></div>`)
+    parts.push(`<div class="item"><span class="q">${cancel ? '−' : ''}${it.qty} ×</span> <span class="n">${e(it.name)}</span></div>`)
+    if (typeof it.price === 'number' && Number.isFinite(it.price)) {
+      const amount = it.price * it.qty
+      total += amount
+      priced = true
+      parts.push(`<div class="pl"><span class="pu">${it.qty} × ${e(formatMoney(it.price))}</span><span class="pa">${cancel ? '−' : ''}${e(formatMoney(amount))}</span></div>`)
+    }
   }
   parts.push('<div class="sep"></div>')
+  if (priced) {
+    parts.push(`<div class="pl tot"><span class="pu">${cancel ? 'BEKOR SUMMA:' : 'JAMI:'}</span><span class="pa">${cancel ? '−' : ''}${e(formatMoney(total))} so'm</span></div>`)
+    parts.push('<div class="sep"></div>')
+  }
   if (data.waiterName) parts.push(`<div>Ofitsiant: <b>${e(data.waiterName)}</b></div>`)
   parts.push(`<div>Qo'shdi: ${e(data.addedBy)}</div>`)
   parts.push(`<div>Vaqt: ${e(formatDateTime(data.at))}</div>`)
@@ -186,6 +200,10 @@ body { width: ${width}mm; padding: 2mm ${(width - contentMm) / 2}mm 8mm; font-fa
 .room { font-size: ${fontPx + 8}px; font-weight: 700; margin: 1mm 0; }
 .item { font-size: ${fontPx + 6}px; font-weight: 700; margin: 1mm 0; overflow-wrap: anywhere; }
 .item .q { white-space: nowrap; }
+.pl { display: flex; justify-content: space-between; gap: 2mm; font-size: ${fontPx + 2}px; font-weight: 700; margin: 0 0 1mm; }
+.pl .pu { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.pl .pa { flex: 0 0 auto; text-align: right; white-space: nowrap; }
+.tot { font-size: ${fontPx + 6}px; margin: 1mm 0; }
 .sep { border-top: 1px dashed #000; margin: 1.5mm 0; }
 </style></head>
 <body>

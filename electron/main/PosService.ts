@@ -13,7 +13,7 @@ import type {
   AppSettings, Debt, DebtPayment, DebtorInput, Guest, GuestState, Id, OrderLine, Payment, PaymentInput, PayMethod,
   Permission, Product, ProductCategory, ReceiptData, ReceiptSettings, ReportRange, ReturnRecord, Role, Room, RoomCard,
   SalesReport, ServiceItem, Session, SessionKind, SessionView, Staff, TimeInterval, WaiterMonthRow, WaiterPayout, WaiterSessionRow,
-  BarSaleRow, DebtItem, DebtJournalPayment, DebtJournalRow, StockHistoryRow, Debtor,DebtPayMethod, Department, KitchenDayRow, KitchenRangeReport, KitchenSaleRow, Shift, ShiftRow, ShiftSummary, BotSnapshot, KitchenPayout, SessionHistoryRow, SoldItemRow, VoidedSessionRow, SalesFilter,
+  BarSaleRow, SessionDetail, DebtItem, DebtJournalPayment, DebtJournalRow, StockHistoryRow, Debtor,DebtPayMethod, Department, KitchenDayRow, KitchenRangeReport, KitchenSaleRow, Shift, ShiftRow, ShiftSummary, BotSnapshot, KitchenPayout, SessionHistoryRow, SoldItemRow, VoidedSessionRow, SalesFilter,
   Expense, ExpenseCategory, ProfitReport
 } from '../../src/shared/types'
 import { DEFAULT_ROLE_PERMISSIONS, EDITABLE_ROLES, ALL_PERMISSIONS, ROLE_LABELS, can, effectivePermissions } from '../../src/shared/permissions'
@@ -386,6 +386,7 @@ function sanitizeRolePermissions(input: unknown, base: AppSettings['rolePermissi
     }
     const set = new Set<string>(v as string[])
     if (set.has('expense.manage')) set.add('expense.view')
+    if (set.has('debt.manage')) set.add('debt.view')
     out[role] = ALL_PERMISSIONS.filter((p) => set.has(p))
   }
   return out
@@ -759,7 +760,7 @@ export class PosService implements PosApi {
   }
 
   /** Oshxona cheki jurnaliga yozuv (tranzaksiya ichida). Qaytaradi: buyurtma № */
-  private insertKitchenTicket(sessionId: Id, kind: KitchenTicketData['kind'], items: { name: string; qty: number }[], by: Id, at: number): number {
+  private insertKitchenTicket(sessionId: Id, kind: KitchenTicketData['kind'], items: KitchenTicketData['items'], by: Id, at: number): number {
     return this.db.insert('INSERT INTO kitchen_tickets(session_id, kind, items, at, by, printed, error) VALUES(?,?,?,?,?,0,NULL)', [
       sessionId, kind, JSON.stringify(items), at, by
     ])
@@ -799,13 +800,13 @@ export class PosService implements PosApi {
   }
 
   /** Oshxona cheklari jurnali (testlar/diagnostika uchun). */
-  listKitchenTickets(sessionId: Id): { id: number; kind: string; items: { name: string; qty: number }[]; printed: boolean; error: string | null }[] {
+  listKitchenTickets(sessionId: Id): { id: number; kind: string; items: KitchenTicketData['items']; printed: boolean; error: string | null }[] {
     return this.db
       .all<{ id: number; kind: string; items: string; printed: number; error: string | null }>(
         'SELECT id, kind, items, printed, error FROM kitchen_tickets WHERE session_id=? ORDER BY id',
         [sessionId]
       )
-      .map((r) => ({ id: r.id, kind: r.kind, items: JSON.parse(r.items) as { name: string; qty: number }[], printed: !!r.printed, error: r.error }))
+      .map((r) => ({ id: r.id, kind: r.kind, items: JSON.parse(r.items) as KitchenTicketData['items'], printed: !!r.printed, error: r.error }))
   }
 
   /** Standart xonalar, kategoriyalar, mahsulotlar, xizmatlar (faqat bo'sh bazaga). */
@@ -1066,27 +1067,7 @@ export class PosService implements PosApi {
 
     detail: async (sessionId) => {
       this.needRead('history.view')
-      const sr = this.sessionRow(sessionId)
-      const view = this.view(sr.id)
-      const names = this.staffNames()
-      const returns = this.db
-        .all<{ line_id: number; name: string; qty: number; reason: string; at: number; by: number }>(
-          `SELECT r.line_id, l.name, r.qty, r.reason, r.at, r.by FROM returns r JOIN order_lines l ON l.id=r.line_id
-           WHERE r.session_id=? ORDER BY r.at, r.id`,
-          [sr.id]
-        )
-        .map((r) => ({ lineId: r.line_id, name: r.name, qty: r.qty, reason: r.reason, at: r.at, byName: names.get(r.by) ?? '' }))
-      return {
-        view,
-        receiptNo: sr.receipt_no ?? null,
-        openedBy: names.get(sr.opened_by) ?? '',
-        cashier: sr.closed_by != null ? names.get(sr.closed_by) ?? null : null,
-        discountBy: (() => {
-          const r = this.db.get<{ discount_by: number | null; discount_at: number | null }>('SELECT discount_by, discount_at FROM sessions WHERE id=?', [sr.id])
-          return r && r.discount_by != null && r.discount_at != null ? { name: names.get(r.discount_by) ?? '', at: r.discount_at } : null
-        })(),
-        returns
-      }
+      return this.sessionDetail(sessionId)
     },
 
     addGuest: async (sessionId, paidMinutes) => {
@@ -1322,6 +1303,46 @@ export class PosService implements PosApi {
       })
     },
 
+    changePayments: async (sessionId, payments, note) => {
+      const me = this.need('payment.edit')
+      this.noViewer()
+      const s = this.sessionRow(sessionId)
+      if (s.status !== 'closed') fail("Faqat yopilgan (to'langan) savdoning to'lovini o'zgartirish mumkin")
+      if (s.cancelled) fail('Hisob bekor qilingan')
+      const reason = typeof note === 'string' ? note.trim() : ''
+      if (reason.length > 200) fail("Izoh juda uzun (ko'pi bilan 200 belgi)")
+      if (!Array.isArray(payments)) fail("To'lov ma'lumotlari noto'g'ri")
+      const old = this.db.all<PaymentRow>('SELECT * FROM payments WHERE session_id=? ORDER BY id', [s.id])
+      const oldPaid = old.filter((p) => p.method !== 'debt')
+      const paidTotal = oldPaid.reduce((a, p) => a + p.amount, 0)
+      if (paidTotal <= 0) fail("Bu savdoda o'zgartiriladigan to'lov yo'q (hammasi qarzga yozilgan)")
+      const merged = new Map<PayMethod, number>()
+      for (const p of payments as PaymentInput[]) {
+        if (!p || !DEBT_PAY_METHODS.includes(p.method as DebtPayMethod)) fail("To'lov usuli naqd, Click yoki terminal bo'lishi kerak (qarz qismi o'zgarmaydi)")
+        if (!isInt(p.amount) || p.amount < 0) fail("To'lov summasi musbat butun son bo'lishi kerak")
+        if (p.amount > 0) merged.set(p.method, (merged.get(p.method) ?? 0) + p.amount)
+      }
+      const sum = Array.from(merged.values()).reduce((a, b) => a + b, 0)
+      if (sum !== paidTotal) fail(`To'lovlar yig'indisi ${paidTotal} bo'lishi kerak (kiritildi: ${sum})`)
+      const norm = (list: { method: PayMethod; amount: number }[]) =>
+        DEBT_PAY_METHODS.map((m) => `${m}:${list.filter((p) => p.method === m).reduce((a, p) => a + p.amount, 0)}`).join('|')
+      const after = DEBT_PAY_METHODS.filter((m) => merged.has(m)).map((m) => ({ method: m as PayMethod, amount: merged.get(m)! }))
+      const before = DEBT_PAY_METHODS.map((m) => ({ method: m as PayMethod, amount: oldPaid.filter((p) => p.method === m).reduce((a, p) => a + p.amount, 0) })).filter((p) => p.amount > 0)
+      if (norm(before) === norm(after)) fail("To'lov o'zgarmagan")
+      const now = this.now()
+      // To'lov vaqti va qabul qilgan xodim saqlanadi (savdo shu smenada qoladi); faqat usul va summa almashadi
+      const at = Math.min(...oldPaid.map((p) => p.at))
+      const by = oldPaid[0].by
+      this.db.tx(() => {
+        this.db.run("DELETE FROM payments WHERE session_id=? AND method<>'debt'", [s.id])
+        for (const p of after) this.db.insert('INSERT INTO payments(session_id, method, amount, at, by) VALUES(?,?,?,?,?)', [s.id, p.method, p.amount, at, by])
+        this.db.insert('INSERT INTO payment_changes(session_id, at, by, note, before_json, after_json) VALUES(?,?,?,?,?,?)', [
+          s.id, now, me.id, reason, JSON.stringify(before), JSON.stringify(after)
+        ])
+      })
+      return this.sessionDetail(s.id)
+    },
+
     setVoidPassword: async (current, next) => {
       this.need('settings.manage')
       this.checkVoidPassword(current)
@@ -1329,6 +1350,41 @@ export class PosService implements PosApi {
       this.db.tx(() =>
         this.db.run("INSERT INTO kv(key, value) VALUES('voidPass', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [hashPin(next)])
       )
+    }
+  }
+
+  /** Sessiya tafsiloti (ruxsat tekshiruvisiz — sessions.detail va changePayments ishlatadi) */
+  private sessionDetail(sessionId: Id): SessionDetail {
+    const sr = this.sessionRow(sessionId)
+    const view = this.view(sr.id)
+    const names = this.staffNames()
+    const returns = this.db
+      .all<{ line_id: number; name: string; qty: number; reason: string; at: number; by: number }>(
+        `SELECT r.line_id, l.name, r.qty, r.reason, r.at, r.by FROM returns r JOIN order_lines l ON l.id=r.line_id
+         WHERE r.session_id=? ORDER BY r.at, r.id`,
+        [sr.id]
+      )
+      .map((r) => ({ lineId: r.line_id, name: r.name, qty: r.qty, reason: r.reason, at: r.at, byName: names.get(r.by) ?? '' }))
+    return {
+      view,
+      receiptNo: sr.receipt_no ?? null,
+      openedBy: names.get(sr.opened_by) ?? '',
+      cashier: sr.closed_by != null ? names.get(sr.closed_by) ?? null : null,
+      discountBy: (() => {
+        const r = this.db.get<{ discount_by: number | null; discount_at: number | null }>('SELECT discount_by, discount_at FROM sessions WHERE id=?', [sr.id])
+        return r && r.discount_by != null && r.discount_at != null ? { name: names.get(r.discount_by) ?? '', at: r.discount_at } : null
+      })(),
+      returns,
+      paymentChanges: this.db
+        .all<{ at: number; by: number; note: string; before_json: string; after_json: string }>(
+          'SELECT at, by, note, before_json, after_json FROM payment_changes WHERE session_id=? ORDER BY at, id',
+          [sr.id]
+        )
+        .map((c) => ({
+          at: c.at, byName: names.get(c.by) ?? '', note: c.note,
+          before: JSON.parse(c.before_json) as { method: PayMethod; amount: number }[],
+          after: JSON.parse(c.after_json) as { method: PayMethod; amount: number }[]
+        }))
     }
   }
 
@@ -1400,7 +1456,7 @@ export class PosService implements PosApi {
       }
     }
     const settings = this.loadSettings()
-    const kitchenItems = items.filter((x) => x.dep === 'kitchen' || x.p.print_ticket).map((x) => ({ name: x.p.name, qty: x.qty }))
+    const kitchenItems = items.filter((x) => x.dep === 'kitchen' || x.p.print_ticket).map((x) => ({ name: x.p.name, qty: x.qty, price: x.p.price }))
     const now = this.now()
     const ticketId = this.db.tx(() => {
       for (const { p, dep, qty } of items) {
@@ -1508,11 +1564,11 @@ export class PosService implements PosApi {
         const gross = v.timeTotal + v.linesTotal
         if (v.session.discount > gross) this.db.run('UPDATE sessions SET discount=? WHERE id=?', [gross, s.id])
         // Oshxona mahsuloti qaytarilsa — oshxonaga "BEKOR" cheki
-        return cancelKitchen ? this.insertKitchenTicket(s.id, 'cancel', [{ name: l.name, qty }], me.id, now) : null
+        return cancelKitchen ? this.insertKitchenTicket(s.id, 'cancel', [{ name: l.name, qty, price: l.unit_price }], me.id, now) : null
       })
       if (ticketId != null) {
         void this.printKitchenTicket(ticketId, settings, {
-          kind: 'cancel', orderNo: ticketId, roomName: this.sessionRoomName(s.id), items: [{ name: l.name, qty }],
+          kind: 'cancel', orderNo: ticketId, roomName: this.sessionRoomName(s.id), items: [{ name: l.name, qty, price: l.unit_price }],
           waiterName: l.waiter_id != null ? this.staffRow(l.waiter_id)?.name ?? null : null, addedBy: this.staffLabel(me), at: now
         })
       }
@@ -1874,7 +1930,7 @@ export class PosService implements PosApi {
 
   debts: PosApi['debts'] = {
     list: async (onlyOpen) => {
-      this.needRead('debt.manage')
+      this.needRead('debt.view')
       return this.db
         .all<DebtRow>(`${DEBT_SELECT} ${onlyOpen ? 'WHERE d.closed_at IS NULL' : ''} ORDER BY d.created_at DESC, d.id DESC`)
         .map(toDebt)
@@ -1895,12 +1951,12 @@ export class PosService implements PosApi {
     },
 
     payments: async (debtId) => {
-      this.needRead('debt.manage')
+      this.needRead('debt.view')
       return this.db.all<DebtPaymentRow>('SELECT * FROM debt_payments WHERE debt_id=? ORDER BY at, id', [debtId]).map(toDebtPayment)
     },
 
     journal: async () => {
-      this.needRead('debt.manage')
+      this.needRead('debt.view')
       // Kim bergan: qarzga yozilgan to'lovni qabul qilgan xodim (bo'lmasa — hisobni yopgan)
       const rows = this.db.all<DebtRow & {
         receipt_no: number | null; kind: string | null; room_name: string | null; session_total: number | null
@@ -1956,7 +2012,7 @@ export class PosService implements PosApi {
     search: async (query) => {
       // To'lov oynasidagi taklif: qarz yozayotgan (to'lov qabul qiluvchi) xodimga ham ochiq, lekin summalarsiz
       const me = this.requireLogin()
-      const manage = !!this.viewer || this.can(me.role, 'debt.manage')
+      const manage = !!this.viewer || this.can(me.role, 'debt.view')
       if (!manage) {
         if (this.can(me.role, 'bar.sale')) this.need('bar.sale')
         else this.need('session.pay')
@@ -1978,7 +2034,7 @@ export class PosService implements PosApi {
     },
 
     list: async (onlyOpen) => {
-      this.needRead('debt.manage')
+      this.needRead('debt.view')
       return this.db
         .all<DebtorRow>(
           `${DEBTOR_SELECT} GROUP BY dr.id ${onlyOpen ? 'HAVING COALESCE(SUM(d.amount), 0) - COALESCE(SUM(d.paid), 0) > 0' : ''}
@@ -1988,7 +2044,7 @@ export class PosService implements PosApi {
     },
 
     debts: async (debtorId) => {
-      this.needRead('debt.manage')
+      this.needRead('debt.view')
       const dr = this.debtorRow(debtorId)
       return this.db.all<DebtRow>(`${DEBT_SELECT} WHERE d.debtor_id=? ORDER BY d.created_at DESC, d.id DESC`, [dr.id]).map(toDebt)
     },
@@ -2264,9 +2320,15 @@ export class PosService implements PosApi {
         [s.id]
       )
       if (lines.length === 0) fail("Bu buyurtmada oshxona mahsulotlari yo'q")
-      const byName = new Map<string, number>()
-      for (const l of lines) byName.set(l.name, (byName.get(l.name) ?? 0) + (l.qty - l.returned_qty))
-      const items = Array.from(byName, ([name, qty]) => ({ name, qty }))
+      // Nom + sotuv narxi bo'yicha guruhlanadi (narxi turlicha qatorlar alohida chiqadi)
+      const byKey = new Map<string, { name: string; qty: number; price: number }>()
+      for (const l of lines) {
+        const key = `${l.name}\u0000${l.unit_price}`
+        const cur = byKey.get(key) ?? { name: l.name, qty: 0, price: l.unit_price }
+        cur.qty += l.qty - l.returned_qty
+        byKey.set(key, cur)
+      }
+      const items = Array.from(byKey.values())
       const names = this.staffNames()
       const waiterIds = Array.from(new Set(lines.map((l) => l.waiter_id).filter((x): x is number => x != null)))
       const waiterName = waiterIds.length ? waiterIds.map((id) => names.get(id) ?? '').join(', ') : null

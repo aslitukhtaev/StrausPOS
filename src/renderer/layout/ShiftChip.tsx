@@ -1,10 +1,11 @@
 /** Tepadagi smena tugmasi: kim ochgan, qancha vaqt; bosilsa — smenani ochish/yopish oynasi (xulosa bilan). */
 import { useEffect, useState } from 'react'
-import type { ShiftRow } from '@shared/types'
+import type { PayMethod, ShiftRow } from '@shared/types'
 import { api } from '../api'
 import { useCan, useStaff } from '../store/auth'
 import { useShift } from '../store/shift'
 import { useNow } from '../store/clock'
+import { METHOD_ICON, METHOD_LABEL } from '../screens/checkout/methods'
 import { Button, Icon, Modal, Money, confirmDialog, cx, formatClock, formatMoney, toast } from '../ui'
 
 const dur = (ms: number) => {
@@ -15,7 +16,7 @@ const dur = (ms: number) => {
 export function ShiftSummaryView({ row }: { row: ShiftRow }) {
   const s = row.summary
   if (!s) return null
-  const items: [string, number][] = [['Naqd', s.byMethod.cash], ['Click', s.byMethod.card], ['Terminal', s.byMethod.terminal], ['Qarz', s.byMethod.debt]]
+  const items: [PayMethod, number][] = [['cash', s.byMethod.cash], ['card', s.byMethod.card], ['terminal', s.byMethod.terminal], ['debt', s.byMethod.debt]]
   return (
     <div className="shift-sum" data-testid="shift-summary">
       <div className="shift-sum__main">
@@ -23,7 +24,7 @@ export function ShiftSummaryView({ row }: { row: ShiftRow }) {
         <Money value={s.total} size="2xl" tone="accent" />
       </div>
       <div className="shift-sum__grid">
-        {items.map(([l, v]) => (<div key={l}><span>{l}</span><b className="num">{formatMoney(v)}</b></div>))}
+        {items.map(([m, v]) => (<div key={m} data-pay={m} className="pay-line"><span><Icon name={METHOD_ICON[m]} size={16} /> {METHOD_LABEL[m]}</span><b className="num">{formatMoney(v)}</b></div>))}
         {s.discounts > 0 && <div><span>Chegirma ({s.discountCount} ta)</span><b className="num">{formatMoney(s.discounts)}</b></div>}
         {s.expenses > 0 && <div><span>Xarajat</span><b className="num">{formatMoney(s.expenses)}</b></div>}
         {s.waiterPayouts + s.kitchenPayouts > 0 && <div><span>Ofitsiant/oshxonaga berilgan</span><b className="num">{formatMoney(s.waiterPayouts + s.kitchenPayouts)}</b></div>}

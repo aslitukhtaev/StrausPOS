@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { renderKitchenHtml } from '../../electron/main/receipt'
+import { formatMoney } from '../../src/shared/billing'
 import { HOUR, T0, kitchenSetup, productByName, recordingHost, setup } from './helpers'
 import type { Ctx } from './helpers'
 
@@ -73,8 +74,11 @@ describe('oshxona cheki', () => {
     expect(html).toContain('15.01.2026 10:00')
     expect(html).toContain('size: 58mm')
     const t = svc.listKitchenTickets(v0.session.id)
-    expect(t).toEqual([{ id: t[0].id, kind: 'order', items: [{ name: "Lag'mon", qty: 2 }], printed: true, error: null }])
+    expect(t).toEqual([{ id: t[0].id, kind: 'order', items: [{ name: "Lag'mon", qty: 2, price: 35_000 }], printed: true, error: null }])
     expect(html).toContain(`Buyurtma № <b>${t[0].id}</b>`)
+    // Sotuv narxi: miqdor × narx, qator summasi va jami
+    expect(html).toContain(`<span class="pu">2 × ${formatMoney(35_000)}</span><span class="pa">${formatMoney(70_000)}</span>`)
+    expect(html).toContain(`<span class="pu">JAMI:</span><span class="pa">${formatMoney(70_000)} so'm</span>`)
     expect(clock.t).toBe(T0)
   })
 
@@ -95,7 +99,7 @@ describe('oshxona cheki', () => {
     expect(printed[0].html).not.toContain('Pivo')
     expect(printed[0].html).toContain('Ofitsiant: <b>Sardor</b>')
     expect(printed[0].html).toContain("Qo'shdi: Sardor (Ofitsiant)")
-    expect(svc.listKitchenTickets(v0.session.id).map((t) => t.items)).toEqual([[{ name: 'Osh', qty: 2 }, { name: 'Manti', qty: 3 }]])
+    expect(svc.listKitchenTickets(v0.session.id).map((t) => t.items)).toEqual([[{ name: 'Osh', qty: 2, price: 40_000 }, { name: 'Manti', qty: 3, price: 30_000 }]])
   })
 
   it('xonasiz bar savdosi: oshxona chekida "Bar", ofitsiant yo‘q', async () => {
@@ -123,9 +127,11 @@ describe('oshxona cheki', () => {
     expect(printed[1].html).not.toContain('OSHXONA')
     expect(printed[1].html).toContain('−2 ×')
     expect(printed[1].html).toContain('Osh')
+    expect(printed[1].html).toContain(`<span class="pu">2 × ${formatMoney(40_000)}</span><span class="pa">−${formatMoney(80_000)}</span>`)
+    expect(printed[1].html).toContain(`<span class="pu">BEKOR SUMMA:</span><span class="pa">−${formatMoney(80_000)} so'm</span>`)
     expect(svc.listKitchenTickets(v0.session.id).map((t) => [t.kind, t.items])).toEqual([
-      ['order', [{ name: 'Osh', qty: 3 }]],
-      ['cancel', [{ name: 'Osh', qty: 2 }]]
+      ['order', [{ name: 'Osh', qty: 3, price: 40_000 }]],
+      ['cancel', [{ name: 'Osh', qty: 2, price: 40_000 }]]
     ])
   })
 
@@ -188,6 +194,45 @@ describe('oshxona cheki', () => {
     expect(html).toContain('Osh &amp; non')
     expect(html).toContain('size: 80mm')
     expect(html).toContain('Buyurtma № <b>7</b>')
+    // Narxsiz (eski jurnal) yozuvi: narx va jami chiqmaydi, qulamaydi
+    expect(html).not.toContain('class="pl')
+    expect(html).not.toContain('JAMI')
+  })
+
+  it('renderKitchenHtml: narxli qatorlar, jami, 58 mm; narxsiz qator aralash bo‘lsa ham ishlaydi', () => {
+    const base = { orderNo: 3, roomName: 'Sauna 1', waiterName: null, addedBy: 'Ali (Kassir)', at: T0 }
+    const html = renderKitchenHtml({
+      ...base, kind: 'reprint', paperWidth: 58,
+      items: [{ name: 'Osh', qty: 2, price: 40_000 }, { name: 'Non', qty: 3, price: 4_000 }, { name: 'Eski', qty: 1 }]
+    })
+    expect(html).toContain('size: 58mm')
+    expect(html).toContain(`2 × ${formatMoney(40_000)}</span><span class="pa">${formatMoney(80_000)}`)
+    expect(html).toContain(`3 × ${formatMoney(4_000)}</span><span class="pa">${formatMoney(12_000)}`)
+    expect(html).toContain(`JAMI:</span><span class="pa">${formatMoney(92_000)} so'm`)
+    expect(html).not.toContain('BEKOR')
+    const cancel = renderKitchenHtml({ ...base, kind: 'cancel', paperWidth: 80, items: [{ name: 'Osh', qty: 1, price: 40_000 }] })
+    expect(cancel).toContain(`BEKOR SUMMA:</span><span class="pa">−${formatMoney(40_000)} so'm`)
+  })
+
+  it('jurnaldagi eski (narxsiz) yozuv o‘qiladi', async () => {
+    const { svc, rooms } = await kitchenCtx()
+    const v0 = await svc.sessions.open(rooms.s1, 1, 60)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    ;(svc as any).db.insert('INSERT INTO kitchen_tickets(session_id, kind, items, at, by, printed, error) VALUES(?,?,?,?,?,1,NULL)', [
+      v0.session.id, 'order', JSON.stringify([{ name: 'Osh', qty: 2 }]), T0, 1
+    ])
+    expect(svc.listKitchenTickets(v0.session.id)[0].items).toEqual([{ name: 'Osh', qty: 2 }])
+  })
+
+  it('reprint: narxlar sotilgan narxda (qator narxi) chiqadi', async () => {
+    const { svc, rooms, k, printed } = await kitchenCtx()
+    const v0 = await svc.sessions.open(rooms.s1, 1, 60)
+    await svc.lines.addProduct(v0.session.id, k.osh.id, 2, null)
+    await svc.flushKitchenPrints()
+    printed.length = 0
+    await svc.kitchen.reprint(v0.session.id)
+    expect(printed[0].html).toContain(`JAMI:</span><span class="pa">${formatMoney(80_000)} so'm`)
+    expect(svc.listKitchenTickets(v0.session.id).at(-1)?.items).toEqual([{ name: 'Osh', qty: 2, price: 40_000 }])
   })
 })
 

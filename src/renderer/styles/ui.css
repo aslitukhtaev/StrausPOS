@@ -703,3 +703,22 @@
 .ui-table tbody tr:hover td { background: var(--hover-tint); }
 .ui-table tbody tr:last-child td { border-bottom: 0; }
 .ui-table td.num, .ui-table .num { font-variant-numeric: tabular-nums; }
+
+/* ───────────── To'lov usullari ranglari (yagona manba: tokens.css --pay-*) ─────────────
+   Istalgan element: data-pay="cash|card|terminal|debt" → --m-fg (matn/ikonka), --m-bg (yumshoq fon),
+   --m-line (chiziq), --m-fill (to'q rang: ustun/nuqta). Komponent: <MethodBadge method="card" />. */
+[data-pay="cash"] { --m-fg: var(--pay-cash); --m-bg: var(--pay-cash-soft); --m-line: var(--pay-cash-line); --m-fill: var(--pay-cash-fill); }
+[data-pay="card"] { --m-fg: var(--pay-card); --m-bg: var(--pay-card-soft); --m-line: var(--pay-card-line); --m-fill: var(--pay-card-fill); }
+[data-pay="terminal"] { --m-fg: var(--pay-terminal); --m-bg: var(--pay-terminal-soft); --m-line: var(--pay-terminal-line); --m-fill: var(--pay-terminal-fill); }
+[data-pay="debt"] { --m-fg: var(--pay-debt); --m-bg: var(--pay-debt-soft); --m-line: var(--pay-debt-line); --m-fill: var(--pay-debt-fill); }
+.ui-badge[data-pay] { --b-fg: var(--m-fg); --b-bg: var(--m-bg); --b-line: var(--m-line); }
+.ui-seg__item[data-pay] .ui-icon { color: var(--m-fg); }
+.ui-seg__item[data-pay].is-active { background: var(--m-bg); box-shadow: inset 0 0 0 1px var(--m-line), var(--shadow-1); }
+.ui-seg__item[data-pay].is-active .ui-icon { color: var(--m-fg); }
+.pay-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--m-fill); flex: none; vertical-align: middle; }
+.pay-text { color: var(--m-fg); font-weight: var(--fw-semibold); }
+.hist-paychange__row[data-pay] .hist-paychange__name { color: var(--m-fg); border-left: 4px solid var(--m-fill); padding-left: 8px; }
+.pay-head { display: inline-flex; align-items: center; gap: 5px; }
+.pay-line[data-pay] { border-left: 4px solid var(--m-fill); padding-left: var(--sp-2); }
+.pay-line[data-pay] > span { color: var(--m-fg); font-weight: var(--fw-semibold); display: inline-flex; align-items: center; gap: 6px; }
+th[data-pay] { border-bottom: 2px solid var(--m-fill); }

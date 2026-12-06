@@ -8,7 +8,8 @@ import { api } from '@/api'
 import {
   Avatar, Badge, Button, Field, Icon, Input, Modal, Money, formatDateShort, formatDateTime, formatPhone, toast
 } from '@/ui'
-import { METHOD_ICON, METHOD_LABEL, phoneDigits } from '../checkout/methods'
+import { phoneDigits } from '../checkout/methods'
+import { MethodBadge } from '../checkout/MethodBadge'
 import { ReceiptDialog } from '../history/ReceiptDialog'
 import { itemsText } from './model'
 
@@ -120,7 +121,7 @@ export function DebtorDialog({ debtor, debts, canManage, onClose, onPay, onChang
                         {formatDateShort(p.debtAt)} dagi qarzga{p.receiptNo != null ? ' (№' + p.receiptNo + ')' : ''} · qabul qildi: {p.byName || '—'}
                       </span>
                     </div>
-                    <Badge tone={p.method === 'cash' ? 'success' : 'info'} icon={METHOD_ICON[p.method]}>{METHOD_LABEL[p.method]}</Badge>
+                    <MethodBadge method={p.method} />
                     <Money value={p.amount} size="md" tone="success" />
                   </li>
                 ))}

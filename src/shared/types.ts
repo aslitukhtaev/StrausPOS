@@ -30,7 +30,9 @@ export type Permission =
   | 'line.return' // X tugmasi: qaytarish
   | 'bar.sale' // Xonasiz bar savdosi: ochish, mahsulot qo'shish, to'lov (qarz — debt.manage)
   | 'discount.apply'
-  | 'debt.manage'
+  | 'debt.view' // Qarzlar sahifasi: qarzdorlar, jurnal, hisobot — faqat ko'rish (to'lov qabul qilish — debt.manage)
+  | 'debt.manage' // Qarz to'lovini qabul qilish, qarzdor ismini tuzatish (debt.view ni o'z ichiga oladi)
+  | 'payment.edit' // O'tgan (yopilgan) savdoning to'lov turi va summalarini o'zgartirish
   | 'stock.manage'
   | 'reports.view'
   | 'settings.manage' // xonalar, narxlar, mahsulotlar, chek, parol
@@ -786,6 +788,17 @@ export interface SessionDetail {
   discountBy: { name: string; at: number } | null
   /** Qaytarishlar (X) — kim, nima, sabab */
   returns: { lineId: Id; name: string; qty: number; reason: string; at: number; byName: string }[]
+  /** To'lov turi/summasi o'zgartirilgan bo'lsa — har bir o'zgartirish (eskisi birinchi): kim, qachon, nima edi, nima bo'ldi */
+  paymentChanges: PaymentChange[]
+}
+
+/** O'tgan savdoning to'lovi o'zgartirilgani (qarz qismi o'zgarmaydi) */
+export interface PaymentChange {
+  at: number
+  byName: string
+  note: string
+  before: { method: PayMethod; amount: number }[]
+  after: { method: PayMethod; amount: number }[]
 }
 
 // ───────────── Xarajatlar va sof foyda ─────────────

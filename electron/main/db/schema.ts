@@ -402,6 +402,20 @@ export const MIGRATIONS: string[] = [
     auto_closed INTEGER NOT NULL DEFAULT 0
   );
   CREATE INDEX idx_shifts_opened ON shifts(opened_at);
+  `,
+  // v12 — 2.3.0: 'debt.view' (qarzdorlarni ko'rish) va 'payment.edit' (o'tgan savdo to'lovini o'zgartirish) ruxsatlari —
+  // MIGRATION_DATA[12]; to'lov o'zgartirishlari jurnali (kim, qachon, nima edi, nima bo'ldi).
+  `
+  CREATE TABLE payment_changes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL REFERENCES sessions(id),
+    at INTEGER NOT NULL,
+    by INTEGER NOT NULL REFERENCES staff(id),
+    note TEXT NOT NULL DEFAULT '',
+    before_json TEXT NOT NULL,
+    after_json TEXT NOT NULL
+  );
+  CREATE INDEX idx_payment_changes_session ON payment_changes(session_id);
   `
 ]
 
@@ -543,13 +557,40 @@ function migrateV10Data(db: MigrationDb): void {
   }
 }
 
+/**
+ * v12 ma'lumot qismi (2.3.0): avval 'debt.manage' qarzlarni ko'rish va to'lov qabul qilishni birga bergan. Endi ko'rish alohida:
+ * ko'rish ('debt.view') admin va kassirga beriladi (kassir qarzdorlar ro'yxatini ko'rsin; to'lov qabul qilish 'debt.manage' da qoladi);
+ * 'payment.edit' administratorga beriladi (ega kerak bo'lsa kassirga ham beradi).
+ */
+function migrateV12Data(db: MigrationDb): void {
+  const row = db.all("SELECT value FROM kv WHERE key='settings'")[0]
+  if (!row) return
+  try {
+    const s = JSON.parse(String(row.value)) as Record<string, unknown>
+    const rp = s && typeof s === 'object' ? (s.rolePermissions as Record<string, unknown> | undefined) : undefined
+    if (!rp || typeof rp !== 'object') return
+    for (const role of ['admin', 'cashier']) {
+      const list = rp[role]
+      if (!Array.isArray(list)) continue
+      const out = [...list]
+      if (!out.includes('debt.view')) out.push('debt.view')
+      if (role === 'admin' && !out.includes('payment.edit')) out.push('payment.edit')
+      rp[role] = out
+    }
+    db.run("UPDATE kv SET value=? WHERE key='settings'", [JSON.stringify(s)])
+  } catch {
+    /* buzilgan sozlama — PosService standartga qaytaradi */
+  }
+}
+
 /** Versiya → ma'lumot migratsiyasi (shu versiyaning SQL qismidan keyin bajariladi). */
 export const MIGRATION_DATA: Record<number, (db: MigrationDb) => void> = {
   4: migrateV4Data,
   5: migrateV5Data,
   7: migrateV7Data,
   9: migrateV9Data,
-  10: migrateV10Data
+  10: migrateV10Data,
+  12: migrateV12Data
 }
 
 export const SCHEMA_VERSION = MIGRATIONS.length

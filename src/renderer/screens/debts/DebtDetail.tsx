@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import type { DebtJournalRow } from '@shared/types'
 import { Badge, Button, Modal, Money, formatDateTime, formatMoney } from '@/ui'
-import { METHOD_LABEL } from '../checkout/methods'
+import { MethodBadge } from '../checkout/MethodBadge'
 import { ReceiptDialog } from '../history/ReceiptDialog'
 import { leftOf } from './model'
 
@@ -62,7 +62,7 @@ export function DebtDetail({ debt, onClose, onDebtor }: { debt: DebtJournalRow; 
               <tbody>
                 {debt.payments.map((p) => (
                   <tr key={p.id}><td className="num">{formatDateTime(p.at)}</td><td className="hist-who">{p.byName || '—'}</td>
-                    <td><Badge tone={p.method === 'cash' ? 'success' : 'info'} size="sm">{METHOD_LABEL[p.method]}</Badge></td><td className="r num">{formatMoney(p.amount)}</td></tr>
+                    <td><MethodBadge method={p.method} size="sm" /></td><td className="r num">{formatMoney(p.amount)}</td></tr>
                 ))}
               </tbody>
             </table>

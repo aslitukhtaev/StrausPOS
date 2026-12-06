@@ -12,7 +12,7 @@ const ALI = { debtorId: null, name: 'Ali', phone: '+998 90 111 22 33' }
 async function noDebtPerm(c: Ctx): Promise<void> {
   await c.loginAs('owner')
   const s = await c.svc.settings.get()
-  const cashier = DEFAULT_ROLE_PERMISSIONS.cashier.filter((p) => p !== 'debt.manage')
+  const cashier = DEFAULT_ROLE_PERMISSIONS.cashier.filter((p) => p !== 'debt.manage' && p !== 'debt.view')
   await c.svc.settings.save({ ...s, rolePermissions: { ...s.rolePermissions, cashier } })
   await c.loginAs('cashier')
 }

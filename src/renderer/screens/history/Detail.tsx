@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { SessionDetail } from '@shared/types'
 import { api } from '@/api'
 import { useCan } from '@/store/auth'
+import { useApp } from '@/store/app'
+import { ChangePaymentDialog } from './ChangePaymentDialog'
 import { formatDuration } from '@shared/billing'
 import { Button, EmptyState, Icon, Modal, Money, Spinner, errorMessage, formatClock, formatDate, formatDateTime, formatMinutes, formatMoney, toast } from '@/ui'
 import { staffName, useStaffList } from '../rooms/staffNames'
@@ -15,6 +17,9 @@ export function DetailDialog({ sessionId, onClose }: { sessionId: number; onClos
   const [printing, setPrinting] = useState(false)
   const staff = useStaffList()
   const canPrint = useCan('session.pay') || useCan('reports.view')
+  const readOnly = useApp((s) => s.readOnly)
+  const canEditPay = useCan('payment.edit') && !readOnly
+  const [editPay, setEditPay] = useState(false)
 
   const load = useCallback(() => {
     setD(null)
@@ -71,6 +76,11 @@ export function DetailDialog({ sessionId, onClose }: { sessionId: number; onClos
         <>
           <Button variant="ghost" size="lg" onClick={onClose}>Yopish</Button>
           <div className="spacer" />
+          {canEditPay && d && v && v.session.status === 'closed' && v.payments.some((p) => p.method !== 'debt') && (
+            <Button variant="secondary" size="lg" icon="edit" onClick={() => setEditPay(true)} data-testid="hist-paychange">
+              To'lov turini o'zgartirish
+            </Button>
+          )}
           <Button
             variant="primary" size="lg" icon="printer" onClick={() => void reprint()} loading={printing}
             disabled={!d || d.receiptNo == null || !canPrint} data-testid="hist-reprint"
@@ -205,22 +215,45 @@ export function DetailDialog({ sessionId, onClose }: { sessionId: number; onClos
                 {v.serviceCharge > 0 && (<><span>Obsluga {v.serviceChargePct}%</span><Money value={v.serviceCharge} /></>)}
                 <span className="is-total">JAMI</span><span className="is-total"><Money value={v.total} size="xl" tone="accent" /></span>
                 {v.payments.map((p) => (
-                  <PayRow key={p.id} label={(METHOD_LABEL[p.method] || p.method) + ' · ' + formatClock(p.at)} amount={p.amount} debt={p.method === 'debt'} />
+                  <PayRow key={p.id} label={(METHOD_LABEL[p.method] || p.method) + ' · ' + formatClock(p.at)} amount={p.amount} debt={p.method === 'debt'} method={p.method} />
                 ))}
                 {v.due > 0 && (<><span className="hist-debt">Qarz / to'lanmagan</span><Money value={v.due} tone="danger" /></>)}
               </div>
             </section>
+
+            {d.paymentChanges.length > 0 && (
+              <section>
+                <h3 className="hist-h">To'lov o'zgartirilgan</h3>
+                <table className="hist-tbl hist-tbl--sm" data-testid="hist-paychanges">
+                  <thead><tr><th>Qachon</th><th>Kim</th><th>Edi</th><th>Bo'ldi</th><th>Sabab</th></tr></thead>
+                  <tbody>
+                    {d.paymentChanges.map((c, i) => (
+                      <tr key={i}>
+                        <td className="num">{formatDate(c.at, false)} · {formatClock(c.at)}</td>
+                        <td>{c.byName || '—'}</td>
+                        <td>{c.before.map((p) => (METHOD_LABEL[p.method] || p.method) + ' ' + formatMoney(p.amount)).join(', ')}</td>
+                        <td>{c.after.map((p) => (METHOD_LABEL[p.method] || p.method) + ' ' + formatMoney(p.amount)).join(', ')}</td>
+                        <td>{c.note || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
+            )}
           </>
         )}
       </div>
+      {editPay && d && (
+        <ChangePaymentDialog detail={d} onClose={() => setEditPay(false)} onDone={(nd) => { setD(nd); setEditPay(false) }} />
+      )}
     </Modal>
   )
 }
 
-function PayRow({ label, amount, debt }: { label: string; amount: number; debt: boolean }) {
+function PayRow({ label, amount, debt, method }: { label: string; amount: number; debt: boolean; method?: string }) {
   return (
     <>
-      <span className={debt ? 'hist-debt' : undefined}>{label}</span>
+      <span className={debt ? 'hist-debt' : 'pay-text'} data-pay={method}><i className="pay-dot" aria-hidden /> {label}</span>
       <Money value={amount} tone={debt ? 'danger' : 'default'} />
     </>
   )

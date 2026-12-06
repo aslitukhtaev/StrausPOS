@@ -311,6 +311,47 @@ check(read_json('rich_error.json', null) !== null, 'rich xatosi yozib qo\'yildi'
 $r = tap('e:i', count($sent));
 check(isset($r['edit']['text'], $r['edit']['reply_markup']['inline_keyboard']) && !isset($r['edit']['rich_message']), 'oddiy ko\'rinishda tahrirlash');
 $GLOBALS['NO_RICH'] = false;
+// Oxirgi 5 smena: boshqa kunlarniki ham tanlanadi
+$many = $snap;
+$many['shifts'] = array();
+for ($i = 1; $i <= 7; $i++) {
+    $x = $snap['shifts'][0];
+    $x['shift']['id'] = 100 + $i;
+    $x['shift']['openedAt'] = $day - (8 - $i) * 86400000;
+    $x['shift']['closedAt'] = $x['shift']['openedAt'] + 3600000;
+    $x['summary']['total'] = $i === 6 ? 0 : 1000 * $i; // №106 — ochib darrov yopilgan
+    $many['shifts'][] = $x;
+}
+$ids = array_map(function ($r) {
+    return $r['shift']['id'];
+}, recent_shifts($many));
+check(!in_array(106, $ids, true) && count($ids) === 5 && $ids === array_values(array_filter($ids)) && $ids[0] > $ids[4], 'oxirgi 5 ta, tushumsizi yo\'q, yangisi tepada');
+write_json('snapshot.json', $many);
+$updates = array(msg($id++, 111, '📈 Bugun'));
+process_updates();
+$mid5 = count($sent);
+$html = $sent[$mid5 - 1]['rich_message']['html'];
+check(substr_count($html, 'data="k:') === 5, 'bugun smenasi bo\'lmasa ham 5 ta tugma');
+$GLOBALS['HTTP_STUB'] = function ($url) {
+    $GLOBALS['ASKED'] = $url;
+    return json_encode(array('ok' => true, 'naqd' => 111000, 'click' => 0, 'terminal' => 0, 'massaj' => 0));
+};
+preg_match('/data="k:(\d+)"/', $html, $first);
+$r = tap('k:' . $first[1], $mid5);
+$all = known_shifts($many);
+$want = shift_date($all[(int) $first[1]]);
+check($r['edit'] !== null && strpos($r['edit']['rich_message']['html'], date('d.m.Y', strtotime($want))) !== false && $r['answer'] !== null, 'boshqa kun smenasi ochildi');
+$views = read_json('views.json', array());
+check($views['111:' . $mid5]['date'] === $want, 'sana saqlandi');
+preg_match_all('/data="k:(\d+)"/', $r['edit']['rich_message']['html'], $m);
+$other = (int) $m[1][2];
+$GLOBALS['ASKED'] = '';
+$r = tap('k:' . $other, $mid5);
+check(strpos($GLOBALS['ASKED'], 'date=' . shift_date($all[$other])) !== false && strpos($r['answer'], 'yuklanmoqda') !== false, 'o\'sha kunning jadvali so\'raldi');
+$GLOBALS['HTTP_STUB'] = function ($url) {
+    return json_encode(array('ok' => true, 'naqd' => 3900000, 'click' => 700000, 'terminal' => 0, 'massaj' => 125000));
+};
+write_json('snapshot.json', $snap);
 // Eski klaviaturadagi smena tugmasi
 $updates = array(msg($id++, 111, '▫️ Smena №2 · 10:00–11:00 · 0'));
 process_updates();

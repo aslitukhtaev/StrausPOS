@@ -290,11 +290,11 @@ export function CheckoutDialog({ sessionId, onClose, onPaid }: CheckoutDialogPro
     )
   }
 
-  const methodOptions: { value: Method; label: string; icon: IconName; disabled?: boolean }[] = [
-    { value: 'cash', label: 'Naqd', icon: METHOD_ICON.cash },
-    { value: 'card', label: 'Click', icon: METHOD_ICON.card },
-    { value: 'terminal', label: 'Terminal', icon: METHOD_ICON.terminal },
-    { value: 'debt', label: 'Qarz', icon: METHOD_ICON.debt },
+  const methodOptions: { value: Method; label: string; icon: IconName; pay?: string; disabled?: boolean }[] = [
+    { value: 'cash', label: 'Naqd', icon: METHOD_ICON.cash, pay: 'cash' },
+    { value: 'card', label: 'Click', icon: METHOD_ICON.card, pay: 'card' },
+    { value: 'terminal', label: 'Terminal', icon: METHOD_ICON.terminal, pay: 'terminal' },
+    { value: 'debt', label: 'Qarz', icon: METHOD_ICON.debt, pay: 'debt' },
     { value: 'mixed', label: 'Aralash', icon: 'swap' }
   ]
   const mixRows = PAY_METHODS
@@ -484,6 +484,7 @@ export function CheckoutDialog({ sessionId, onClose, onPaid }: CheckoutDialogPro
                           className={cx('checkout-row', m === activeRow && 'is-active', m === 'debt' && 'is-debt')}
                           onClick={() => setActiveRow(m)}
                           data-method={m}
+                          data-pay={m}
                         >
                           <span className="checkout-row__m">
                             <Icon name={METHOD_ICON[m]} size={24} />
@@ -649,7 +650,7 @@ function ReceiptStage({ receipt, change, onDone }: { receipt: ReceiptData; chang
           <Money value={receipt.total} size="3xl" tone="accent" />
           <div className="checkout-done__pays">
             {receipt.payments.map((p, i) => (
-              <div key={i} className="checkout-done__pay">
+              <div key={i} className="checkout-done__pay" data-pay={p.method}>
                 <span>
                   <Icon name={METHOD_ICON[p.method]} size={22} />
                   {METHOD_LABEL[p.method]}

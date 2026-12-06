@@ -29,7 +29,7 @@ function phoneTyping(d: string): string {
 
 export function DebtorPicker({ name, phone, selected, onName, onPhone, onSelect, showErrors, autoFocus }: DebtorPickerProps) {
   // Qarzlar ruxsati yo'q xodim qarzga yoza oladi, lekin qarzdorning summalarini ko'rmaydi
-  const showBalance = useCan('debt.manage')
+  const showBalance = useCan('debt.view')
   const [last, setLast] = useState<'name' | 'phone'>('name')
   const [results, setResults] = useState<Debtor[]>([])
   const [loading, setLoading] = useState(false)

@@ -22,13 +22,15 @@ export interface BadgeProps {
   tone?: Tone
   size?: 'sm' | 'md' | 'lg'
   icon?: IconName
+  /** To'lov usuli rangi (data-pay: cash|card|terminal|debt) — qarang MethodBadge */
+  pay?: string
   className?: string
   children?: ReactNode
 }
 
-export function Badge({ tone = 'neutral', size = 'md', icon, className, children }: BadgeProps) {
+export function Badge({ tone = 'neutral', size = 'md', icon, pay, className, children }: BadgeProps) {
   return (
-    <span className={cx('ui-badge', 'ui-badge--' + tone, 'ui-badge--' + size, className)}>
+    <span className={cx('ui-badge', 'ui-badge--' + tone, 'ui-badge--' + size, className)} data-pay={pay}>
       {icon && <Icon name={icon} size={size === 'lg' ? 20 : 16} strokeWidth={2.4} />}
       {children}
     </span>

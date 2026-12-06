@@ -162,6 +162,25 @@
   --info-soft: rgba(155, 184, 255, 0.12);
   --info-line: rgba(155, 184, 255, 0.4);
 
+  /* To'lov usullari (yagona manba): matn/ikonka (--pay-*), yumshoq fon, chiziq, to'q fill (diagramma/ustun).
+     Naqd = yashil · Click = ko'k · Terminal = binafsha · Qarz = qizil. Rang yolg'iz emas: yorliq va ikonka doim bor. */
+  --pay-cash: #4ade80;
+  --pay-cash-soft: rgba(74, 222, 128, 0.15);
+  --pay-cash-line: rgba(74, 222, 128, 0.5);
+  --pay-cash-fill: #22c55e;
+  --pay-card: #7cb4ff;
+  --pay-card-soft: rgba(96, 165, 250, 0.17);
+  --pay-card-line: rgba(124, 180, 255, 0.55);
+  --pay-card-fill: #3b82f6;
+  --pay-terminal: #d4a5ff;
+  --pay-terminal-soft: rgba(192, 132, 252, 0.17);
+  --pay-terminal-line: rgba(212, 165, 255, 0.55);
+  --pay-terminal-fill: #a855f7;
+  --pay-debt: #fca5a5;
+  --pay-debt-soft: rgba(248, 113, 113, 0.16);
+  --pay-debt-line: rgba(248, 113, 113, 0.55);
+  --pay-debt-fill: #ef4444;
+
   /* Semantik taxallus */
   --success: var(--free);
   --success-soft: var(--free-soft);
@@ -267,6 +286,24 @@
   --info: #1d4ed8;
   --info-soft: rgba(37, 99, 235, 0.07);
   --info-line: rgba(29, 78, 216, 0.3);
+
+  /* To'lov usullari (kunduzgi: oq ustida matn >= 5:1) */
+  --pay-cash: #15803d;
+  --pay-cash-soft: rgba(34, 197, 94, 0.13);
+  --pay-cash-line: rgba(21, 128, 61, 0.42);
+  --pay-cash-fill: #22c55e;
+  --pay-card: #1d4ed8;
+  --pay-card-soft: rgba(37, 99, 235, 0.1);
+  --pay-card-line: rgba(29, 78, 216, 0.42);
+  --pay-card-fill: #2563eb;
+  --pay-terminal: #7e22ce;
+  --pay-terminal-soft: rgba(147, 51, 234, 0.1);
+  --pay-terminal-line: rgba(126, 34, 206, 0.42);
+  --pay-terminal-fill: #9333ea;
+  --pay-debt: #b91c1c;
+  --pay-debt-soft: rgba(220, 38, 38, 0.1);
+  --pay-debt-line: rgba(220, 38, 38, 0.42);
+  --pay-debt-fill: #dc2626;
 
   --shadow-1: 0 1px 2px rgba(6, 50, 80, 0.08), 0 1px 1px rgba(6, 50, 80, 0.04);
   --shadow-2: 0 8px 22px rgba(6, 60, 95, 0.12), 0 1px 3px rgba(6, 50, 80, 0.08);

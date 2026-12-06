@@ -14,7 +14,7 @@ const MAP: MethodMap = {
     open: true, get: true, detail: true, addGuest: true, extendGuest: true, extendAll: true,
     guestPause: true, guestResume: true, guestFinish: true,
     renameGuest: true, soldItems: true, moveRoom: true, setDiscount: true, stopAll: true, cancel: true,
-    void: true, voided: true, setVoidPassword: true, setWaiter: true
+    void: true, voided: true, setVoidPassword: true, changePayments: true, setWaiter: true
   },
   lines: { addProduct: true, addProducts: true, addService: true, returnLine: true },
   checkout: { pay: true, receipt: true, preBill: true },

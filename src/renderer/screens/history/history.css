@@ -63,3 +63,9 @@
 .hist-summary { display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-5); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md, 12px); background: var(--surface-2); font-size: 1.125rem; }
 .hist-summary b { margin-left: var(--sp-1); }
 .hist-void { display: flex; flex-direction: column; gap: var(--sp-4); }
+
+/* To'lov turini o'zgartirish oynasi */
+.hist-paychange { display: flex; flex-direction: column; gap: var(--sp-4); }
+.hist-paychange__row { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto auto; align-items: center; gap: var(--sp-3); }
+.hist-paychange__name { font-weight: var(--fw-semibold); font-size: var(--fs-md); }
+.hist-paychange__sum { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-3); font-size: var(--fs-md); }

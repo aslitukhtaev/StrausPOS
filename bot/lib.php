@@ -324,12 +324,12 @@ function cmd_current($snap)
 
 function cmd_shifts($snap)
 {
-    $rows = isset($snap['shifts']) ? $snap['shifts'] : array();
+    $rows = array_reverse(array_values(known_shifts($snap))); // yangisi tepada
     if (!$rows) {
         return "Hali smena ochilmagan." . stale_note($snap);
     }
     $L = array('🕒 Oxirgi smenalar:', '');
-    foreach (array_slice($rows, 0, 4) as $r) {
+    foreach (array_slice($rows, 0, RECENT_SHIFTS) as $r) {
         $L[] = shift_short($r);
         $L[] = '';
     }
@@ -586,17 +586,17 @@ function screen($report, $view)
         $buttons[] = array(button('➕ Xarajat', 'xn', 'success'));
     }
     $row = $report['row'];
-    if (count($report['shifts']) > 1) {
-        $chips = array();
-        foreach (array_slice($report['shifts'], -8) as $r) {
+    // Oxirgi smenalar (boshqa kunlarniki ham), yangisi tepada
+    if (count($report['recent']) > 1 || ($row === null && $report['recent'])) {
+        foreach ($report['recent'] as $r) {
             $on = $row !== null && $r['shift']['id'] === $row['shift']['id'];
-            $chips[] = button(
-                ($on ? '✅ ' : '') . '№' . $r['shift']['id'] . ' ' . hm($r['shift']['openedAt']) . ' · ' . money(g(g($r, 'summary', array()), 'total')),
+            $buttons[] = array(button(
+                ($on ? '✅ ' : '') . '№' . $r['shift']['id'] . ' · ' . dm($r['shift']['openedAt']) . ' ' . hm($r['shift']['openedAt'])
+                    . ' · ' . money(g(g($r, 'summary', array()), 'total')),
                 'k:' . $r['shift']['id'],
                 $on ? 'primary' : null
-            );
+            ));
         }
-        $buttons = array_merge($buttons, array_chunk($chips, 2));
     }
     return array(
         'title' => '📈 Kunlik hisobot · ' . $date,
@@ -828,7 +828,9 @@ function handle_callback($q)
     if (!isset($q['id'])) {
         return;
     }
-    $answer = with_lock('views.lck', function () use ($q) {
+    // Boshqa kunning smenasi tanlansa o'sha kunning jadvali so'raladi — qulfdan tashqarida (bir necha soniya oladi)
+    $fetched = preload_day($q);
+    $answer = with_lock('views.lck', function () use ($q, $fetched) {
         $chat = isset($q['message']['chat']['id']) ? $q['message']['chat']['id'] : null;
         if ($chat === null || !chat_known($chat)) {
             return 'Ruxsat yo\'q';
@@ -847,8 +849,16 @@ function handle_callback($q)
         if (preg_match('/^k:(\d+)$/', $data, $found)) {
             $all = known_shifts($snap);
             $id = (int) $found[1];
-            if (!isset($all[$id]) || shift_date($all[$id]) !== $view['date']) {
+            if (!isset($all[$id])) {
                 return 'Smena topilmadi';
+            }
+            $date = shift_date($all[$id]);
+            if ($date !== $view['date']) {
+                if ($fetched === null || $fetched['date'] !== $date) {
+                    return 'Qaytadan bosing';
+                }
+                $view['date'] = $date;
+                $view['sheet'] = $fetched['sheet'];
             }
             $view['shift'] = $id;
             $pad = null;
@@ -911,7 +921,39 @@ function handle_callback($q)
         $same = isset($r['description']) && stripos((string) $r['description'], 'not modified') !== false;
         return (!empty($r['ok']) || $same) ? $done : 'Ekran yangilanmadi, qayta bosing';
     });
-    tg('answerCallbackQuery', array('callback_query_id' => $q['id'], 'text' => $answer), 8);
+    if ($fetched === null) { // aks holda tugmaga allaqachon javob berilgan
+        tg('answerCallbackQuery', array('callback_query_id' => $q['id'], 'text' => $answer), 8);
+    }
+}
+
+/**
+ * Boshqa kunga o'tadigan smena tugmasi bo'lsa: tugmaga darhol "yuklanmoqda" deb javob berib, o'sha kunning
+ * jadvalini oladi. Natija: array('date' => ..., 'sheet' => ...) yoki null (kerak emas).
+ */
+function preload_day($q)
+{
+    $chat = isset($q['message']['chat']['id']) ? $q['message']['chat']['id'] : null;
+    if ($chat === null || !chat_known($chat) || !preg_match('/^k:(\d+)$/', (string) g($q, 'data', ''), $found)) {
+        return null;
+    }
+    $views = read_json('views.json', array());
+    $snap = snapshot_or_null();
+    $key = $chat . ':' . g($q['message'], 'message_id');
+    if (!isset($views[$key]) || $snap === null) {
+        return null;
+    }
+    $all = known_shifts($snap);
+    $id = (int) $found[1];
+    if (!isset($all[$id]) || shift_date($all[$id]) === $views[$key]['date']) {
+        return null;
+    }
+    ignore_user_abort(true);
+    if (function_exists('set_time_limit')) {
+        @set_time_limit(SHEET_TIMEOUT + 30);
+    }
+    tg('answerCallbackQuery', array('callback_query_id' => $q['id'], 'text' => '⏳ Jadval yuklanmoqda…'), 8);
+    $date = shift_date($all[$id]);
+    return array('date' => $date, 'sheet' => sheet_day($date));
 }
 
 /** Uborka har ikki kunda: boshlanish sanasidan juft kun o'tgan bo'lsa — shu kun uborka kuni */
@@ -950,6 +992,27 @@ function known_shifts($snap)
     }
     ksort($all);
     return $all;
+}
+
+const RECENT_SHIFTS = 5;
+
+/**
+ * "Bugun" ostidagi tanlash uchun oxirgi smenalar, yangisi birinchi. Ochib darrov yopilgan (tushumsiz) smenalar
+ * o'tkazib yuboriladi; tanlangan smena ro'yxatda doim bo'ladi.
+ */
+function recent_shifts($snap, $selected = null)
+{
+    $id = $selected === null ? null : (int) $selected['shift']['id'];
+    $list = array_values(array_filter(known_shifts($snap), function ($r) use ($id) {
+        return (int) $r['shift']['id'] === $id || !isset($r['shift']['closedAt']) || g(g($r, 'summary', array()), 'total') > 0;
+    }));
+    $recent = array_slice(array_reverse($list), 0, RECENT_SHIFTS);
+    if ($selected !== null && !in_array($id, array_map(function ($r) {
+        return (int) $r['shift']['id'];
+    }, $recent), true)) {
+        array_splice($recent, RECENT_SHIFTS - 1, 1, array($selected));
+    }
+    return $recent;
 }
 
 function shift_date($row)
@@ -1068,6 +1131,7 @@ function build_report($snap, $view)
         'date' => $date,
         'shifts' => $list,
         'row' => $row,
+        'recent' => recent_shifts($snap, $row),
         'values' => $values,
         'expenses' => $expenses,
         'shares' => $shares,

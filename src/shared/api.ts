@@ -93,6 +93,13 @@ export interface PosApi {
     voided(range: ReportRange): Promise<VoidedSessionRow[]>
     /** Bekor qilish parolini almashtirish. Ruxsat: settings.manage */
     setVoidPassword(current: string, next: string): Promise<void>
+    /**
+     * YOPILGAN savdoning to'lov turi/summalarini o'zgartirish (kechagi yoki bugungi). Ruxsat: payment.edit.
+     * payments — faqat naqd/Click/terminal, yig'indisi savdodagi qarz bo'lmagan qismga teng bo'lishi shart
+     * (qarz qismi va jami summa o'zgarmaydi). Hisobotlar, smena xulosasi va kassadagi naqd shu savdo yopilgan
+     * smenada qayta hisoblanadi. Har bir o'zgarish (kim, qachon, nima edi, nima bo'ldi, izoh) yozib boriladi.
+     */
+    changePayments(sessionId: Id, payments: PaymentInput[], note: string): Promise<SessionDetail>
   }
 
   // ── Qatorlar (bar/xizmat) ──

@@ -9,6 +9,8 @@ import { api } from '../../api'
 import { useApp } from '../../store/app'
 import { useNav } from '../../store/nav'
 import { useCan } from '../../store/auth'
+import { METHOD_ICON, METHOD_LABEL, PAY_FILL, PAY_METHODS } from '../checkout/methods'
+import { MethodBadge } from '../checkout/MethodBadge'
 import ProfitView from '../profit/ProfitView'
 import { ShiftSelect } from '../history/ShiftSelect'
 import { ShiftsTab } from './ShiftsTab'
@@ -61,12 +63,8 @@ function rangeLabel(r: ReportRange): string {
   return startOfDay(r.from) === startOfDay(last) ? formatDate(r.from, false) : formatDateShort(r.from) + ' – ' + formatDateShort(last)
 }
 
-const METHODS = [
-  { key: 'cash', label: 'Naqd', color: 'var(--free-fill)', icon: 'cash' },
-  { key: 'card', label: 'Click', color: 'var(--info)', icon: 'card' },
-  { key: 'terminal', label: 'Terminal', color: 'var(--busy-fill)', icon: 'receipt' },
-  { key: 'debt', label: 'Qarz', color: 'var(--danger)', icon: 'wallet' }
-] as const
+// Yorliq/ikonka/rang — checkout/methods.ts va tokens.css (--pay-*) dagi yagona manba
+const METHODS = PAY_METHODS.map((key) => ({ key, label: METHOD_LABEL[key], color: PAY_FILL[key], icon: METHOD_ICON[key] }))
 
 const pct = (v: number, total: number) => (total > 0 ? Math.round((v / total) * 1000) / 10 : 0)
 
@@ -376,7 +374,7 @@ export default function ReportsScreen() {
                       <td className="num nowrap">{formatDateTime(d.at)}</td>
                       <td>{d.debtorName}</td>
                       <td className="num nowrap">{formatDateShort(d.debtDate)}</td>
-                      <td>{d.method === 'cash' ? 'Naqd' : d.method === 'card' ? 'Click' : 'Terminal'}</td>
+                      <td><MethodBadge method={d.method} size="sm" /></td>
                       <td className="r"><Money value={d.amount} size="sm" currency={false} /></td>
                     </tr>
                   ))}
@@ -535,10 +533,10 @@ function PaymentShare({ s }: { s: SalesReport }) {
           </div>
           <div className="rep-pay__rows">
             {METHODS.map((m) => (
-              <div key={m.key} className="rep-pay__row" data-method={m.key}>
+              <div key={m.key} className="rep-pay__row" data-method={m.key} data-pay={m.key}>
                 <span className="rep-pay__dot" style={{ background: m.color }} />
                 <Icon name={m.icon} size={22} />
-                <span className="rep-pay__name">{m.label}</span>
+                <span className="rep-pay__name pay-text">{m.label}</span>
                 <span className="rep-pay__pct num">{pct(bm[m.key], sum)}%</span>
                 <Money value={bm[m.key]} size="md" currency={false} />
               </div>

@@ -2,7 +2,7 @@ import type { Permission, Role } from './types'
 
 export const ALL_PERMISSIONS: Permission[] = [
   'session.open', 'session.manage', 'line.add', 'session.pay', 'line.return', 'bar.sale',
-  'discount.apply', 'debt.manage', 'stock.manage', 'reports.view', 'expense.view', 'expense.manage',
+  'discount.apply', 'debt.view', 'debt.manage', 'payment.edit', 'stock.manage', 'reports.view', 'expense.view', 'expense.manage',
   'profit.view', 'history.view', 'kitchen.view', 'waiters.view',
   'settings.manage', 'staff.manage', 'backup.manage'
 ]
@@ -11,7 +11,8 @@ export const ALL_PERMISSIONS: Permission[] = [
 export const DEFAULT_ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   owner: ALL_PERMISSIONS,
   admin: ALL_PERMISSIONS.filter((p) => p !== 'staff.manage' && p !== 'settings.manage' && p !== 'backup.manage'),
-  cashier: ['session.open', 'session.manage', 'line.add', 'session.pay', 'line.return', 'bar.sale', 'discount.apply', 'debt.manage'],
+  // Kassir: qarzlarni ko'radi va to'lovini qabul qiladi (ega 'debt.manage' ni olib tashlasa — faqat ko'radi); o'tgan savdo to'lovini o'zgartirmaydi
+  cashier: ['session.open', 'session.manage', 'line.add', 'session.pay', 'line.return', 'bar.sale', 'discount.apply', 'debt.view', 'debt.manage'],
   waiter: ['session.open', 'session.manage', 'line.add', 'line.return']
 }
 /** Eski nom (standart jadval) */
@@ -37,7 +38,9 @@ export const PERMISSION_CATALOG: PermissionInfo[] = [
   { perm: 'line.return', group: 'Xonalar', label: 'Qaytarish (X)', description: "Qo'shilgan mahsulot yoki xizmatni qaytarish" },
   { perm: 'discount.apply', group: 'Xonalar', label: 'Chegirma berish', description: 'Hisobga chegirma qo\'llash' },
   { perm: 'bar.sale', group: 'Xonalar', label: 'Bar savdosi (xonasiz)', description: "Xonasiz bar savdosi: ochish, mahsulot qo'shish, to'lov qabul qilish yoki qarzga yozish" },
-  { perm: 'debt.manage', group: 'Qarzlar', label: 'Qarzlar bilan ishlash', description: "Qarzlar sahifasi: qarzdorlar, jurnal, hisobot, qarz to'lovini qabul qilish (qarzga berish bu ruxsatsiz ham mumkin)" },
+  { perm: 'debt.view', group: 'Qarzlar', label: "Qarzdorlar ro'yxatini ko'rish", description: "Qarzlar sahifasi: qarzdorlar, jurnal, hisobot — faqat ko'rish, to'lov qabul qilmaydi" },
+  { perm: 'debt.manage', group: 'Qarzlar', label: "Qarz to'lovini qabul qilish", description: "Qarz to'lovini qabul qilish va qarzdor ma'lumotini tuzatish (ko'rishni o'z ichiga oladi; qarzga berish bu ruxsatsiz ham mumkin)" },
+  { perm: 'payment.edit', group: 'Xonalar', label: "O'tgan savdo to'lovini o'zgartirish", description: "Yopilgan savdoning to'lov turi (naqd, Click, terminal) va summasini Tarixda o'zgartirish. Har bir o'zgarish yozib boriladi" },
   { perm: 'stock.manage', group: 'Bar va ombor', label: 'Bar va ombor', description: "Mahsulot, kategoriya, xizmatlar, ombor qoldig'i, tannarx" },
   { perm: 'reports.view', group: 'Hisobotlar', label: 'Savdo hisoboti', description: 'Hisobot bo\'limi' },
   { perm: 'history.view', group: 'Hisobotlar', label: 'Tarix', description: 'Sessiyalar tarixi va sotuvlar (kim sotgani)' },
@@ -59,7 +62,8 @@ export function effectivePermissions(
   if (role === 'owner') return ALL_PERMISSIONS.slice()
   const o = overrides?.[role]
   if (!Array.isArray(o)) return DEFAULT_ROLE_PERMISSIONS[role].slice()
-  return ALL_PERMISSIONS.filter((p) => o.includes(p))
+  // To'lov qabul qilish ruxsati qarzlarni ko'rishni ham beradi
+  return ALL_PERMISSIONS.filter((p) => o.includes(p) || (p === 'debt.view' && o.includes('debt.manage')))
 }
 
 export function can(

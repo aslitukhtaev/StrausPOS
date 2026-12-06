@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReportRange, VoidedSessionRow } from '@shared/types'
 import { api } from '@/api'
 import { EmptyState, Money, Spinner, formatClock, formatDateShort, formatMoney, toast } from '@/ui'
+import { MethodBadge } from '../checkout/MethodBadge'
 import { methodBadges } from './common'
 
 export function VoidedTab({ range }: { range: ReportRange }) {
@@ -40,7 +41,7 @@ export function VoidedTab({ range }: { range: ReportRange }) {
             <td className="nowrap num"><div>{formatClock(r.voidedAt)}</div><div className="hist-sub">{formatDateShort(r.voidedAt)}</div></td>
             <td>{r.voidedBy || '—'}</td>
             <td>{r.reason || '—'}</td>
-            <td>{methodBadges(r.paymentMethods).join(', ')}</td>
+            <td><div className="hist-pm">{methodBadges(r.paymentMethods).map((m) => <MethodBadge key={m} method={m} size="sm" />)}</div></td>
             <td className="r"><Money value={r.total} size="md" currency={false} /></td>
             <td className="r"><Money value={r.refund} size="md" currency={false} /></td>
           </tr>

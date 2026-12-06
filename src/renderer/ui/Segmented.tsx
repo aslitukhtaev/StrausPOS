@@ -17,6 +17,8 @@ export interface SegmentOption<T extends string | number> {
   value: T
   label: ReactNode
   icon?: IconName
+  /** To'lov usuli rangi (data-pay) */
+  pay?: string
   disabled?: boolean
 }
 
@@ -39,6 +41,7 @@ export function Segmented<T extends string | number>({ value, onChange, options,
           role="radio"
           aria-checked={o.value === value}
           className={cx('ui-seg__item', o.value === value && 'is-active')}
+          data-pay={o.pay}
           disabled={o.disabled}
           onClick={() => onChange(o.value)}
         >

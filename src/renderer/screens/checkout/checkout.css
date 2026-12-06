@@ -125,8 +125,11 @@
 .checkout-row__amt.is-empty { color: var(--text-disabled); }
 .checkout-rows .checkout-row { min-height: 60px; }
 .checkout-rows .checkout-row__amt { font-size: var(--fs-xl); }
-.checkout-row.is-debt .checkout-row__m .ui-icon { color: var(--danger-text); }
-.checkout-row.is-debt.is-active { border-color: var(--danger-line); box-shadow: 0 0 0 3px var(--danger-soft); }
+.checkout-row[data-pay] { border-left: 5px solid var(--m-fill); }
+.checkout-row[data-pay] .checkout-row__m .ui-icon { color: var(--m-fg); }
+.checkout-row[data-pay] .checkout-row__m { color: var(--m-fg); }
+.checkout-row[data-pay].is-active { background: var(--m-bg); border-color: var(--m-line); border-left-color: var(--m-fill); box-shadow: 0 0 0 3px var(--m-bg); }
+.checkout-row[data-pay].is-active .checkout-row__m, .checkout-row[data-pay].is-active .checkout-row__m .ui-icon { color: var(--m-fg); }
 
 /* Qarz / qarzdor */
 .checkout-debtor { display: flex; flex-direction: column; gap: 8px; }
@@ -222,6 +225,8 @@
   min-height: 48px; padding: 0 16px; border-radius: var(--r-md); background: var(--surface-2); font-size: var(--fs-md);
 }
 .checkout-done__pay > span:first-child { display: inline-flex; align-items: center; gap: 10px; color: var(--text-2); }
+.checkout-done__pay[data-pay] { border-left: 4px solid var(--m-fill); }
+.checkout-done__pay[data-pay] > span:first-child { color: var(--m-fg); font-weight: var(--fw-semibold); }
 .checkout-done__pay.is-change { background: var(--free-soft); border: 1px solid var(--free-line); }
 .checkout-done__debtor {
   display: flex; align-items: center; gap: 12px; width: 100%; max-width: 360px;

@@ -4,6 +4,7 @@ import type { ReportRange, Room, SessionHistoryRow } from '@shared/types'
 import { api } from '@/api'
 import { Badge, Button, EmptyState, Input, Money, Select, Spinner, formatClock, formatDateShort, formatMoney, toast } from '@/ui'
 import { methodBadges, roomLabel } from './common'
+import { MethodBadge } from '../checkout/MethodBadge'
 import { DetailDialog } from './Detail'
 import { ReceiptDialog } from './ReceiptDialog'
 import { VoidDialog } from './VoidDialog'
@@ -144,7 +145,7 @@ export function SessionsTab({ range }: { range: ReportRange }) {
                 <td className="r">{r.serviceCharge > 0 ? <Money value={r.serviceCharge} size="md" currency={false} /> : <span className="subtle">—</span>}</td>
                 <td>
                   <div className="hist-pm">
-                    {methodBadges(r.paymentMethods).map((m) => <Badge key={m} tone={m === 'Qarz' ? 'danger' : 'neutral'} size="md">{m}</Badge>)}
+                    {methodBadges(r.paymentMethods).map((m) => <MethodBadge key={m} method={m} size="md" />)}
                   </div>
                 </td>
                 <td data-testid="hist-cashier-cell">{r.cashier || '—'}</td>

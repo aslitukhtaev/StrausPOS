@@ -2,8 +2,15 @@
 import { useEffect, useState } from 'react'
 import type { ReportRange, ShiftRow } from '@shared/types'
 import { api } from '@/api'
-import { Badge, Card, EmptyState, Money, Spinner, formatClock, formatDateShort, toast } from '@/ui'
+import { Badge, Card, EmptyState, Icon, Money, Spinner, formatClock, formatDateShort, toast } from '@/ui'
 import { shiftRange } from '../history/ShiftSelect'
+import { METHOD_ICON, METHOD_LABEL } from '../checkout/methods'
+import type { PayMethod } from '@shared/types'
+
+/** Ustun sarlavhasi: usul rangi + ikonka + matn */
+function PayHead({ m }: { m: PayMethod }) {
+  return <span className="pay-text pay-head"><Icon name={METHOD_ICON[m]} size={15} /> {METHOD_LABEL[m]}</span>
+}
 
 export function ShiftsTab({ onPick }: { onPick: (range: ReportRange) => void }) {
   const [rows, setRows] = useState<ShiftRow[] | null>(null)
@@ -17,8 +24,8 @@ export function ShiftsTab({ onPick }: { onPick: (range: ReportRange) => void }) 
       <table className="ui-table rep-table" data-testid="shifts-table">
         <thead>
           <tr>
-            <th>№</th><th>Ochilgan</th><th>Yopilgan</th><th>Kassir</th><th className="r">Jami</th><th className="r">Naqd</th><th className="r">Click</th>
-            <th className="r">Terminal</th><th className="r">Qarz</th><th className="r">Chegirma</th><th className="r">Topshirilishi kerak</th>
+            <th>№</th><th>Ochilgan</th><th>Yopilgan</th><th>Kassir</th><th className="r">Jami</th><th className="r" data-pay="cash"><PayHead m="cash" /></th><th className="r" data-pay="card"><PayHead m="card" /></th>
+            <th className="r" data-pay="terminal"><PayHead m="terminal" /></th><th className="r" data-pay="debt"><PayHead m="debt" /></th><th className="r">Chegirma</th><th className="r">Topshirilishi kerak</th>
           </tr>
         </thead>
         <tbody>
@@ -32,10 +39,10 @@ export function ShiftsTab({ onPick }: { onPick: (range: ReportRange) => void }) 
               </td>
               <td>{r.shift.openedByName}{r.shift.closedByName && r.shift.closedByName !== r.shift.openedByName ? ' → ' + r.shift.closedByName : ''}</td>
               <td className="r"><Money value={r.summary?.total ?? 0} size="sm" currency={false} /></td>
-              <td className="r"><Money value={r.summary?.byMethod.cash ?? 0} size="sm" currency={false} /></td>
-              <td className="r"><Money value={r.summary?.byMethod.card ?? 0} size="sm" currency={false} /></td>
-              <td className="r"><Money value={r.summary?.byMethod.terminal ?? 0} size="sm" currency={false} /></td>
-              <td className="r"><Money value={r.summary?.byMethod.debt ?? 0} size="sm" currency={false} /></td>
+              <td className="r" data-pay="cash"><Money value={r.summary?.byMethod.cash ?? 0} size="sm" currency={false} /></td>
+              <td className="r" data-pay="card"><Money value={r.summary?.byMethod.card ?? 0} size="sm" currency={false} /></td>
+              <td className="r" data-pay="terminal"><Money value={r.summary?.byMethod.terminal ?? 0} size="sm" currency={false} /></td>
+              <td className="r" data-pay="debt"><Money value={r.summary?.byMethod.debt ?? 0} size="sm" currency={false} /></td>
               <td className="r"><Money value={r.summary?.discounts ?? 0} size="sm" currency={false} /></td>
               <td className="r"><Money value={r.summary?.expectedCash ?? 0} size="md" currency={false} tone="success" /></td>
             </tr>

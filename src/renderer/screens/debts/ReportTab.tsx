@@ -2,6 +2,7 @@
 import type { DebtJournalRow } from '@shared/types'
 import { Badge, Card, Money, formatClock, formatDateShort } from '@/ui'
 import { METHOD_LABEL } from '../checkout/methods'
+import { MethodBadge } from '../checkout/MethodBadge'
 import { startOfDay } from '../history/common'
 import { byDebtor, byIssuer, totalsOf, type Collection } from './model'
 
@@ -107,7 +108,7 @@ export function ReportTab({ rows, pays, onStaff, onDebtor }: Props) {
       <section>
         <h3 className="hist-h">Qarz to'lovini kim qabul qilgan</h3>
         <table className="hist-table" data-testid="report-takers">
-          <thead><tr><th>Xodim</th><th className="r">To'lovlar</th><th className="r">{METHOD_LABEL.cash}</th><th className="r">{METHOD_LABEL.card}</th><th className="r">{METHOD_LABEL.terminal}</th><th className="r">Jami</th></tr></thead>
+          <thead><tr><th>Xodim</th><th className="r">To'lovlar</th><th className="r" data-pay="cash"><MethodBadge method="cash" size="sm" /></th><th className="r" data-pay="card"><MethodBadge method="card" size="sm" /></th><th className="r" data-pay="terminal"><MethodBadge method="terminal" size="sm" /></th><th className="r">Jami</th></tr></thead>
           <tbody>
             {Array.from(takers.entries()).sort((a, b) => b[1].total - a[1].total).map(([id, x]) => (
               <tr key={id}><td className="hist-who">{x.name}</td><td className="r num">{x.count}</td><td className="r">{money(x.cash)}</td><td className="r">{money(x.card)}</td><td className="r">{money(x.terminal)}</td><td className="r">{money(x.total, 'success')}</td></tr>
@@ -131,7 +132,7 @@ export function ReportTab({ rows, pays, onStaff, onDebtor }: Props) {
                   <td className="num">{formatDateShort(p.debt.createdAt)}</td>
                   <td>{p.debt.issuedByName || '—'}</td>
                   <td className="hist-who">{p.byName || '—'}</td>
-                  <td><Badge tone={p.method === 'cash' ? 'success' : 'info'} size="sm">{METHOD_LABEL[p.method]}</Badge></td>
+                  <td><MethodBadge method={p.method} size="sm" /></td>
                   <td className="r">{money(p.amount, 'success')}</td>
                 </tr>
               ))}
