@@ -25,7 +25,7 @@ export function JournalTab({ rows, onOpen }: { rows: DebtJournalRow[]; onOpen: (
               <td className="hist-who" data-testid="debt-by">{d.issuedByName || '—'}</td>
               <td className="hist-wrap debts-items">
                 <div className="t-bold">{d.roomName || '—'}</div>
-                <div className="hist-sub debts-items__txt">{itemsText(d) || (d.source === 'room' ? 'Xona vaqti' : '—')}</div>
+                <div className="hist-sub debts-items__txt">{itemsText(d) || d.note || (d.source === 'room' ? 'Xona vaqti' : '—')}</div>
               </td>
               <td className="r"><Money value={d.amount} size="md" currency={false} /></td>
               <td className="r"><Money value={d.paid} size="md" currency={false} tone={d.paid ? 'success' : 'muted'} /></td>

@@ -24,8 +24,8 @@ const MAP: MethodMap = {
     categories: true, saveCategory: true, removeCategory: true, products: true, saveProduct: true,
     removeProduct: true, adjustStock: true, stockHistory: true,services: true, saveService: true, removeService: true
   },
-  debts: { list: true, pay: true, payments: true, journal: true },
-  debtors: { search: true, list: true, debts: true, pay: true, rename: true },
+  debts: { list: true, add: true, pay: true, payments: true, journal: true },
+  debtors: { search: true, list: true, debts: true, pay: true, rename: true, remove: true, deleted: true, restore: true, purge: true },
   kitchen: { daily: true, range: true, history: true, payout: true, payouts: true, reprint: true },
   bot: { status: true, save: true, test: true },
   shifts: { current: true, open: true, close: true, list: true },

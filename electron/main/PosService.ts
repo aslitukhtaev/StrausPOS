@@ -149,7 +149,7 @@ interface LineRow {
 interface PaymentRow { id: number; session_id: number; method: PayMethod; amount: number; at: number; by: number }
 interface DebtRow {
   id: number; debtor_id: number | null; session_id: number | null; customer_name: string; phone: string; amount: number; paid: number
-  created_at: number; closed_at: number | null
+  created_at: number; closed_at: number | null; note: string; created_by: number | null
   /** JOIN debtors (DEBT_SELECT) — qarzdorning hozirgi ismi/telefoni */
   debtor_name?: string | null; debtor_phone?: string | null
 }
@@ -157,6 +157,7 @@ interface DebtPaymentRow { id: number; debt_id: number; method: DebtPayMethod; a
 interface DebtorRow {
   id: number; name: string; phone: string; phone_key: string | null; created_at: number
   total: number | null; paid: number | null; n: number | null; last_at: number | null
+  deleted_at: number | null; deleted_by: number | null; purged: number
 }
 interface KitchenPayoutRow { id: number; day: string; amount: number; note: string; at: number; by: number }
 interface ReturnRow { id: number; line_id: number; session_id: number; qty: number; reason: string; at: number; by: number }
@@ -203,6 +204,8 @@ const toDebt = (r: DebtRow): Debt => ({
 })
 /** Qarz + qarzdorning hozirgi ismi/telefoni (qarzdor tahrirlansa barcha qarzlarida yangi ism ko'rinadi) */
 const DEBT_SELECT = 'SELECT d.*, dr.name AS debtor_name, dr.phone AS debtor_phone FROM debts d LEFT JOIN debtors dr ON dr.id=d.debtor_id'
+/** O'chirilgan qarzdorning qarzlari ro'yxatlarda ko'rinmaydi (dr — debtors) */
+const NOT_DELETED = 'dr.deleted_at IS NULL'
 /** Qarzdor + yig'indilar */
 const DEBTOR_SELECT = `SELECT dr.*, SUM(d.amount) AS total, SUM(d.paid) AS paid, COUNT(d.id) AS n, MAX(d.created_at) AS last_at
   FROM debtors dr LEFT JOIN debts d ON d.debtor_id=dr.id`
@@ -386,7 +389,7 @@ function sanitizeRolePermissions(input: unknown, base: AppSettings['rolePermissi
     }
     const set = new Set<string>(v as string[])
     if (set.has('expense.manage')) set.add('expense.view')
-    if (set.has('debt.manage')) set.add('debt.view')
+    if (set.has('debt.manage') || set.has('debt.add')) set.add('debt.view')
     out[role] = ALL_PERMISSIONS.filter((p) => set.has(p))
   }
   return out
@@ -1582,9 +1585,14 @@ export class PosService implements PosApi {
    * (ism farq qilsa ham — eski ism saqlanadi) yoki yangisi yaratiladi.
    */
   private resolveDebtor(input: { debtorId: Id | null; name: string; phone: string; key: string }): DebtorRow {
-    if (input.debtorId != null) return this.debtorRow(input.debtorId)
-    const found = this.db.get<DebtorRow>('SELECT * FROM debtors WHERE phone_key=?', [input.key])
-    if (found) return found
+    const found = input.debtorId != null
+      ? this.debtorRow(input.debtorId)
+      : this.db.get<DebtorRow>('SELECT * FROM debtors WHERE phone_key=?', [input.key])
+    if (found) {
+      // O'chirilgan qarzdor yana qarz oldi — ro'yxatga qaytadi (tranzaksiya ichida)
+      if (found.deleted_at != null) this.db.run('UPDATE debtors SET deleted_at=NULL, deleted_by=NULL WHERE id=?', [found.id])
+      return found
+    }
     const id = this.db.insert('INSERT INTO debtors(name, phone, phone_key, created_at) VALUES(?,?,?,?)', [input.name, input.phone, input.key, this.now()])
     return this.debtorRow(id)
   }
@@ -1617,15 +1625,7 @@ export class PosService implements PosApi {
       let debtorInput: { debtorId: Id | null; name: string; phone: string; key: string } | null = null
       if (debtAmount > 0) {
         // Qarzga yozish uchun to'lov ruxsati (yuqorida tekshirilgan) yetarli; 'debt.manage' — faqat Qarzlar sahifasi bilan ishlash
-        if (!debtor || typeof debtor !== 'object') fail('Qarzdorning ismi va telefoni majburiy')
-        if (debtor.debtorId != null) {
-          const d = this.debtorRow(debtor.debtorId)
-          debtorInput = { debtorId: d.id, name: d.name, phone: d.phone, key: d.phone_key ?? '' }
-        } else {
-          const name = reqText(debtor.name, 'Qarzdorning ismini kiriting', 80)
-          const ph = reqPhone(debtor.phone)
-          debtorInput = { debtorId: null, name, phone: ph.phone, key: ph.key }
-        }
+        debtorInput = this.debtorInput(debtor)
       }
       const kitchenPct = this.loadSettings().kitchen.sharePct
 
@@ -1922,6 +1922,26 @@ export class PosService implements PosApi {
     this.db.run('UPDATE debts SET paid=?, closed_at=? WHERE id=?', [paid, paid >= d.amount ? now : null, d.id])
   }
 
+  /** O'chirilmagan qarzdor (aks holda xato) */
+  private activeDebtor(id: unknown): DebtorRow {
+    const r = this.debtorRow(id)
+    if (r.deleted_at != null) fail("Qarzdor o'chirilgan — avval «O'chirilganlar» dan tiklang")
+    return r
+  }
+
+  /** Qarzga yozish uchun odam ma'lumotini tekshirish (to'lov oynasi va qo'lda qarz) */
+  private debtorInput(debtor: DebtorInput | null): { debtorId: Id | null; name: string; phone: string; key: string } {
+    if (!debtor || typeof debtor !== 'object') fail('Qarzdorning ismi va telefoni majburiy')
+    if (debtor.debtorId != null) {
+      const d = this.debtorRow(debtor.debtorId)
+      if (d.purged) fail('Qarzdor topilmadi')
+      return { debtorId: d.id, name: d.name, phone: d.phone, key: d.phone_key ?? '' }
+    }
+    const name = reqText(debtor.name, 'Qarzdorning ismini kiriting', 80)
+    const ph = reqPhone(debtor.phone)
+    return { debtorId: null, name, phone: ph.phone, key: ph.key }
+  }
+
   private debtorById(id: Id): Debtor {
     const r = this.db.get<DebtorRow>(`${DEBTOR_SELECT} WHERE dr.id=? GROUP BY dr.id`, [id])
     if (!r) fail('Qarzdor topilmadi')
@@ -1932,7 +1952,7 @@ export class PosService implements PosApi {
     list: async (onlyOpen) => {
       this.needRead('debt.view')
       return this.db
-        .all<DebtRow>(`${DEBT_SELECT} ${onlyOpen ? 'WHERE d.closed_at IS NULL' : ''} ORDER BY d.created_at DESC, d.id DESC`)
+        .all<DebtRow>(`${DEBT_SELECT} WHERE ${NOT_DELETED} ${onlyOpen ? 'AND d.closed_at IS NULL' : ''} ORDER BY d.created_at DESC, d.id DESC`)
         .map(toDebt)
     },
 
@@ -1941,6 +1961,7 @@ export class PosService implements PosApi {
       this.requireShift()
       const d = this.db.get<DebtRow>('SELECT * FROM debts WHERE id=?', [debtId])
       if (!d) fail('Qarz topilmadi')
+      if (d.debtor_id != null) this.activeDebtor(d.debtor_id)
       if (d.closed_at != null) fail('Qarz allaqachon to‘langan')
       if (!DEBT_PAY_METHODS.includes(method)) fail("To'lov usuli noto'g'ri")
       const left = d.amount - d.paid
@@ -1948,6 +1969,24 @@ export class PosService implements PosApi {
       const now = this.now()
       this.db.tx(() => this.applyDebtPayment(d, method, amount, me.id, now))
       return toDebt(this.db.get<DebtRow>(`${DEBT_SELECT} WHERE d.id=?`, [d.id])!)
+    },
+
+    add: async (debtor, amount, note) => {
+      const me = this.need('debt.add')
+      this.noViewer()
+      const input = this.debtorInput(debtor)
+      reqInt(amount, "Qarz summasi musbat butun son bo'lishi kerak", 1, 1_000_000_000_000)
+      const text = typeof note === 'string' ? note.trim() : ''
+      if (text.length > 200) fail("Izoh juda uzun (ko'pi bilan 200 belgi)")
+      const now = this.now()
+      const id = this.db.tx(() => {
+        const d = this.resolveDebtor(input)
+        return this.db.insert(
+          'INSERT INTO debts(debtor_id, session_id, customer_name, phone, amount, paid, created_at, closed_at, note, created_by) VALUES(?,NULL,?,?,?,0,?,NULL,?,?)',
+          [d.id, d.name, d.phone, amount, now, text, me.id]
+        )
+      })
+      return toDebt(this.db.get<DebtRow>(`${DEBT_SELECT} WHERE d.id=?`, [id])!)
     },
 
     payments: async (debtId) => {
@@ -1964,11 +2003,12 @@ export class PosService implements PosApi {
       }>(
         `SELECT x.*, st.name AS issued_name FROM (
            SELECT d.*, dr.name AS debtor_name, dr.phone AS debtor_phone, s.receipt_no, s.kind, r.name AS room_name, s.total AS session_total,
-             COALESCE((SELECT p.by FROM payments p WHERE p.session_id=d.session_id AND p.method='debt' ORDER BY p.id LIMIT 1), s.closed_by) AS issued_by
+             COALESCE((SELECT p.by FROM payments p WHERE p.session_id=d.session_id AND p.method='debt' ORDER BY p.id LIMIT 1), s.closed_by, d.created_by) AS issued_by
            FROM debts d
            LEFT JOIN debtors dr ON dr.id=d.debtor_id
            LEFT JOIN sessions s ON s.id=d.session_id
            LEFT JOIN rooms r ON r.id=s.room_id
+           WHERE ${NOT_DELETED}
          ) x LEFT JOIN staff st ON st.id=x.issued_by
          ORDER BY x.created_at DESC, x.id DESC`
       )
@@ -1996,8 +2036,9 @@ export class PosService implements PosApi {
       return rows.map((r): DebtJournalRow => ({
         ...toDebt(r),
         receiptNo: r.receipt_no ?? null,
-        source: r.kind === 'bar' ? 'bar' : 'room',
-        roomName: r.kind === 'bar' ? 'Bar' : r.room_name ?? '',
+        source: r.session_id == null ? 'manual' : r.kind === 'bar' ? 'bar' : 'room',
+        roomName: r.session_id == null ? "Qo'lda yozilgan" : r.kind === 'bar' ? 'Bar' : r.room_name ?? '',
+        note: r.note ?? '',
         sessionTotal: r.session_total ?? r.amount,
         issuedById: r.issued_by ?? null,
         issuedByName: r.issued_name ?? '',
@@ -2028,7 +2069,7 @@ export class PosService implements PosApi {
         params.push('%' + digits + '%')
       }
       return this.db
-        .all<DebtorRow>(`${DEBTOR_SELECT} WHERE ${where} GROUP BY dr.id ORDER BY COALESCE(MAX(d.created_at), dr.created_at) DESC, dr.id DESC LIMIT 20`, params)
+        .all<DebtorRow>(`${DEBTOR_SELECT} WHERE ${NOT_DELETED} AND (${where}) GROUP BY dr.id ORDER BY COALESCE(MAX(d.created_at), dr.created_at) DESC, dr.id DESC LIMIT 20`, params)
         .map(toDebtor)
         .map((d) => (manage ? d : { ...d, total: 0, paid: 0, balance: 0, debtsCount: 0, lastAt: 0 }))
     },
@@ -2037,7 +2078,7 @@ export class PosService implements PosApi {
       this.needRead('debt.view')
       return this.db
         .all<DebtorRow>(
-          `${DEBTOR_SELECT} GROUP BY dr.id ${onlyOpen ? 'HAVING COALESCE(SUM(d.amount), 0) - COALESCE(SUM(d.paid), 0) > 0' : ''}
+          `${DEBTOR_SELECT} WHERE ${NOT_DELETED} GROUP BY dr.id ${onlyOpen ? 'HAVING COALESCE(SUM(d.amount), 0) - COALESCE(SUM(d.paid), 0) > 0' : ''}
            ORDER BY COALESCE(MAX(d.created_at), dr.created_at) DESC, dr.id DESC`
         )
         .map(toDebtor)
@@ -2045,14 +2086,14 @@ export class PosService implements PosApi {
 
     debts: async (debtorId) => {
       this.needRead('debt.view')
-      const dr = this.debtorRow(debtorId)
+      const dr = this.activeDebtor(debtorId)
       return this.db.all<DebtRow>(`${DEBT_SELECT} WHERE d.debtor_id=? ORDER BY d.created_at DESC, d.id DESC`, [dr.id]).map(toDebt)
     },
 
     pay: async (debtorId, method, amount) => {
       const me = this.need('debt.manage')
       this.requireShift()
-      const dr = this.debtorRow(debtorId)
+      const dr = this.activeDebtor(debtorId)
       if (!DEBT_PAY_METHODS.includes(method)) fail("To'lov usuli noto'g'ri")
       const open = this.db.all<DebtRow>('SELECT * FROM debts WHERE debtor_id=? AND closed_at IS NULL ORDER BY created_at, id', [dr.id])
       const balance = open.reduce((a, d) => a + (d.amount - d.paid), 0)
@@ -2073,9 +2114,52 @@ export class PosService implements PosApi {
       return this.debtorById(dr.id)
     },
 
+    remove: async (debtorId) => {
+      const me = this.need('debt.delete')
+      this.noViewer()
+      const dr = this.activeDebtor(debtorId)
+      this.db.tx(() => this.db.run('UPDATE debtors SET deleted_at=?, deleted_by=? WHERE id=?', [this.now(), me.id, dr.id]))
+    },
+
+    deleted: async () => {
+      this.needRead('debt.delete')
+      const names = this.staffNames()
+      return this.db
+        .all<DebtorRow>(`${DEBTOR_SELECT} WHERE dr.deleted_at IS NOT NULL AND dr.purged=0 GROUP BY dr.id ORDER BY dr.deleted_at DESC, dr.id DESC`)
+        .map((r) => ({ ...toDebtor(r), deletedAt: r.deleted_at!, deletedBy: r.deleted_by != null ? names.get(r.deleted_by) ?? '' : '' }))
+    },
+
+    restore: async (debtorId) => {
+      this.need('debt.delete')
+      this.noViewer()
+      const dr = this.debtorRow(debtorId)
+      if (dr.deleted_at == null || dr.purged) fail('Bu qarzdor o\'chirilganlar ro\'yxatida yo\'q')
+      this.db.tx(() => this.db.run('UPDATE debtors SET deleted_at=NULL, deleted_by=NULL WHERE id=?', [dr.id]))
+      return this.debtorById(dr.id)
+    },
+
+    purge: async (debtorIds) => {
+      this.need('debt.delete')
+      this.noViewer()
+      if (!Array.isArray(debtorIds) || debtorIds.length === 0) fail('Hech kim tanlanmagan')
+      const rows = debtorIds.map((id) => this.debtorRow(id))
+      if (rows.some((r) => r.deleted_at == null || r.purged)) fail('Butunlay faqat o\'chirilgan qarzdorni o\'chirish mumkin')
+      this.db.tx(() => {
+        for (const r of rows) {
+          // To'lovi yo'q qarzlar butunlay o'chadi. To'lov tushgan qarzlar qoladi: ular o'tgan smenalar kirimiga kiradi
+          this.db.run('DELETE FROM debts WHERE debtor_id=? AND id NOT IN (SELECT debt_id FROM debt_payments)', [r.id])
+          const left = this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM debts WHERE debtor_id=?', [r.id])?.n ?? 0
+          if (left === 0) this.db.run('DELETE FROM debtors WHERE id=?', [r.id])
+          // Telefon raqami bo'shatiladi — shu raqam bilan yangi qarzdor ochish mumkin
+          else this.db.run('UPDATE debtors SET purged=1, phone_key=NULL WHERE id=?', [r.id])
+        }
+      })
+      return rows.length
+    },
+
     rename: async (debtorId, name, phone) => {
       this.need('debt.manage')
-      const dr = this.debtorRow(debtorId)
+      const dr = this.activeDebtor(debtorId)
       const n = reqText(name, 'Qarzdorning ismini kiriting', 80)
       const ph = reqPhone(phone)
       const other = this.db.get<{ id: number; name: string }>('SELECT id, name FROM debtors WHERE phone_key=? AND id<>?', [ph.key, dr.id])

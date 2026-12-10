@@ -416,6 +416,15 @@ export const MIGRATIONS: string[] = [
     after_json TEXT NOT NULL
   );
   CREATE INDEX idx_payment_changes_session ON payment_changes(session_id);
+  `,
+  // v13 — 2.4.0: qarzdorni o'chirish / tiklash / butunlay o'chirish (deleted_at, purged) va qo'lda yozilgan qarz
+  // (debts.session_id NULL; izoh va kim yozgani). 'debt.delete' ruxsati — MIGRATION_DATA[13].
+  `
+  ALTER TABLE debtors ADD COLUMN deleted_at INTEGER;
+  ALTER TABLE debtors ADD COLUMN deleted_by INTEGER REFERENCES staff(id);
+  ALTER TABLE debtors ADD COLUMN purged INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE debts ADD COLUMN note TEXT NOT NULL DEFAULT '';
+  ALTER TABLE debts ADD COLUMN created_by INTEGER REFERENCES staff(id);
   `
 ]
 
@@ -583,6 +592,22 @@ function migrateV12Data(db: MigrationDb): void {
   }
 }
 
+/** v13 ma'lumot qismi (2.4.0): 'debt.add' (qo'lda qarz) va 'debt.delete' (o'chirish va tiklash) administratorga beriladi. */
+function migrateV13Data(db: MigrationDb): void {
+  const row = db.all("SELECT value FROM kv WHERE key='settings'")[0]
+  if (!row) return
+  try {
+    const s = JSON.parse(String(row.value)) as Record<string, unknown>
+    const rp = s && typeof s === 'object' ? (s.rolePermissions as Record<string, unknown> | undefined) : undefined
+    const list = rp && typeof rp === 'object' ? rp.admin : undefined
+    if (!rp || !Array.isArray(list)) return
+    rp.admin = [...list, ...['debt.add', 'debt.delete'].filter((p) => !list.includes(p))]
+    db.run("UPDATE kv SET value=? WHERE key='settings'", [JSON.stringify(s)])
+  } catch {
+    /* buzilgan sozlama — PosService standartga qaytaradi */
+  }
+}
+
 /** Versiya → ma'lumot migratsiyasi (shu versiyaning SQL qismidan keyin bajariladi). */
 export const MIGRATION_DATA: Record<number, (db: MigrationDb) => void> = {
   4: migrateV4Data,
@@ -590,7 +615,8 @@ export const MIGRATION_DATA: Record<number, (db: MigrationDb) => void> = {
   7: migrateV7Data,
   9: migrateV9Data,
   10: migrateV10Data,
-  12: migrateV12Data
+  12: migrateV12Data,
+  13: migrateV13Data
 }
 
 export const SCHEMA_VERSION = MIGRATIONS.length

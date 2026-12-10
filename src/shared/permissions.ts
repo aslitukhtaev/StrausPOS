@@ -2,7 +2,7 @@ import type { Permission, Role } from './types'
 
 export const ALL_PERMISSIONS: Permission[] = [
   'session.open', 'session.manage', 'line.add', 'session.pay', 'line.return', 'bar.sale',
-  'discount.apply', 'debt.view', 'debt.manage', 'payment.edit', 'stock.manage', 'reports.view', 'expense.view', 'expense.manage',
+  'discount.apply', 'debt.view', 'debt.manage', 'debt.add', 'debt.delete', 'payment.edit', 'stock.manage', 'reports.view', 'expense.view', 'expense.manage',
   'profit.view', 'history.view', 'kitchen.view', 'waiters.view',
   'settings.manage', 'staff.manage', 'backup.manage'
 ]
@@ -40,6 +40,8 @@ export const PERMISSION_CATALOG: PermissionInfo[] = [
   { perm: 'bar.sale', group: 'Xonalar', label: 'Bar savdosi (xonasiz)', description: "Xonasiz bar savdosi: ochish, mahsulot qo'shish, to'lov qabul qilish yoki qarzga yozish" },
   { perm: 'debt.view', group: 'Qarzlar', label: "Qarzdorlar ro'yxatini ko'rish", description: "Qarzlar sahifasi: qarzdorlar, jurnal, hisobot — faqat ko'rish, to'lov qabul qilmaydi" },
   { perm: 'debt.manage', group: 'Qarzlar', label: "Qarz to'lovini qabul qilish", description: "Qarz to'lovini qabul qilish va qarzdor ma'lumotini tuzatish (ko'rishni o'z ichiga oladi; qarzga berish bu ruxsatsiz ham mumkin)" },
+  { perm: 'debt.add', group: 'Qarzlar', label: "Qo'lda qarz qo'shish", description: "Qarzlar sahifasidagi «+ Qarz»: savdosiz qarz yozish (ko'rishni o'z ichiga oladi)" },
+  { perm: 'debt.delete', group: 'Qarzlar', label: "Qarzdorni o'chirish va tiklash", description: "Qarzdorni ro'yxatdan o'chirish, o'chirilganlarni tiklash yoki butunlay o'chirish" },
   { perm: 'payment.edit', group: 'Xonalar', label: "O'tgan savdo to'lovini o'zgartirish", description: "Yopilgan savdoning to'lov turi (naqd, Click, terminal) va summasini Tarixda o'zgartirish. Har bir o'zgarish yozib boriladi" },
   { perm: 'stock.manage', group: 'Bar va ombor', label: 'Bar va ombor', description: "Mahsulot, kategoriya, xizmatlar, ombor qoldig'i, tannarx" },
   { perm: 'reports.view', group: 'Hisobotlar', label: 'Savdo hisoboti', description: 'Hisobot bo\'limi' },
@@ -62,8 +64,8 @@ export function effectivePermissions(
   if (role === 'owner') return ALL_PERMISSIONS.slice()
   const o = overrides?.[role]
   if (!Array.isArray(o)) return DEFAULT_ROLE_PERMISSIONS[role].slice()
-  // To'lov qabul qilish ruxsati qarzlarni ko'rishni ham beradi
-  return ALL_PERMISSIONS.filter((p) => o.includes(p) || (p === 'debt.view' && o.includes('debt.manage')))
+  // To'lov qabul qilish va qarz qo'shish ruxsati qarzlarni ko'rishni ham beradi
+  return ALL_PERMISSIONS.filter((p) => o.includes(p) || (p === 'debt.view' && (o.includes('debt.manage') || o.includes('debt.add'))))
 }
 
 export function can(

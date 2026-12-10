@@ -30,6 +30,7 @@ export function DebtDetail({ debt, onClose, onDebtor }: { debt: DebtJournalRow; 
           <span>Berilgan: <b className="num">{formatDateTime(debt.createdAt)}</b></span>
           <span>Kim bergan: <b>{debt.issuedByName || '—'}</b></span>
           <span>Qayerdan: <b>{debt.roomName || '—'}</b></span>
+          {debt.note && <span>Izoh: <b>{debt.note}</b></span>}
         </div>
         <div className="debts-sum">
           <div><div className="subtle t-xs">Qarz</div><Money value={debt.amount} size="lg" />

@@ -20,6 +20,8 @@ import { DebtorDialog } from './DebtorDialog'
 import { DebtDetail } from './DebtDetail'
 import { JournalTab } from './JournalTab'
 import { ReportTab } from './ReportTab'
+import { AddDebtDialog } from './AddDebtDialog'
+import { DeletedDialog } from './DeletedDialog'
 import { byDebtor, collections, filterDebts, leftOf, receiptDigits, type DebtFilter, type DebtStatus } from './model'
 import './debts.css'
 
@@ -31,6 +33,10 @@ const DEBT_COLS = 'minmax(190px, 1.4fr) minmax(0, 0.8fr) 56px 86px 86px 104px 90
 export default function DebtsScreen() {
   const readOnly = useApp((st) => st.readOnly)
   const canManage = useCan('debt.manage') && !readOnly
+  const canDelete = useCan('debt.delete') && !readOnly
+  const canAdd = useCan('debt.add') && !readOnly
+  const [adding, setAdding] = useState(false)
+  const [showDeleted, setShowDeleted] = useState(false)
   const [tab, setTab] = useState<Tab>('people')
   const [list, setList] = useState<Debtor[]>([])
   const [rows, setRows] = useState<DebtJournalRow[]>([])
@@ -105,7 +111,15 @@ export default function DebtsScreen() {
 
   return (
     <div className="debts">
-      <PageHeader title="Qarzlar" icon="debts" subtitle="Qarzdorlar, kim qarzga bergani, to'lovlar va hisobot" />
+      <PageHeader
+        title="Qarzlar" icon="debts" subtitle="Qarzdorlar, kim qarzga bergani, to'lovlar va hisobot"
+        actions={
+          <>
+            {canDelete && <Button size="lg" variant="ghost" icon="trash" onClick={() => setShowDeleted(true)} data-testid="debts-deleted">O'chirilganlar</Button>}
+            {canAdd && <Button size="lg" variant="primary" icon="plus" onClick={() => setAdding(true)} data-testid="debts-add">Qarz</Button>}
+          </>
+        }
+      />
 
       <div className="debts-total">
         <div>
@@ -155,6 +169,7 @@ export default function DebtsScreen() {
             <option value="all">Xona va bar</option>
             <option value="room">Faqat xonalar</option>
             <option value="bar">Faqat bar savdosi</option>
+            <option value="manual">Faqat qo'lda yozilgan</option>
           </Select></div>
         </div>
         <div className="hist-filters">
@@ -270,12 +285,16 @@ export default function DebtsScreen() {
           debtor={opened}
           debts={rows.filter((d) => d.debtorId === opened.id)}
           canManage={canManage}
+          canDelete={canDelete}
+          onDeleted={async () => { setOpenId(null); await load() }}
           onClose={() => setOpenId(null)}
           onPay={() => setPayFor(opened)}
           onChanged={load}
         />
       )}
       {payFor && <DebtorPayDialog debtor={payFor} onClose={() => setPayFor(null)} onPaid={load} />}
+      {adding && <AddDebtDialog debtors={list} onClose={() => setAdding(false)} onAdded={load} />}
+      {showDeleted && <DeletedDialog onClose={() => setShowDeleted(false)} onChanged={load} />}
     </div>
   )
 }

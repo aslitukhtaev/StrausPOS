@@ -9,7 +9,7 @@ export interface DebtFilter {
   status: DebtStatus
   /** Qarzga bergan xodim */
   staffId: number | null
-  source: 'all' | 'room' | 'bar'
+  source: 'all' | 'room' | 'bar' | 'manual'
   /** Ism, telefon yoki "№12" */
   q: string
   /** Chek raqami — kiritilsa qolgan filtrlar hisobga olinmaydi (chek aniq topiladi) */

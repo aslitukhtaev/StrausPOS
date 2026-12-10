@@ -174,6 +174,8 @@ export interface PosApi {
   debts: {
     list(onlyOpen: boolean): Promise<Debt[]>
     pay(debtId: Id, method: DebtPayMethod, amount: number): Promise<Debt>
+    /** Qo'lda qarz yozish (savdosiz): mavjud yoki yangi qarzdor. Kassa va savdo hisobiga ta'sir qilmaydi. Ruxsat: debt.add */
+    add(debtor: DebtorInput, amount: number, note: string): Promise<Debt>
     payments(debtId: Id): Promise<DebtPayment[]>
     /** Barcha qarzlar to'liq ma'lumot bilan (chek, kim bergan, mahsulotlar, to'lovlar), eng yangisi birinchi. Ruxsat: debt.manage */
     journal(): Promise<DebtJournalRow[]>
@@ -188,6 +190,13 @@ export interface PosApi {
     debts(debtorId: Id): Promise<Debt[]>
     /** Odamning qarzini to'lash — eng eski qarzdan boshlab yopiladi (FIFO). amount ≤ balance */
     pay(debtorId: Id, method: DebtPayMethod, amount: number): Promise<Debtor>
+    /** Ro'yxatdan o'chirish (qarzlari bilan yashiriladi, tiklash mumkin). Ruxsat: debt.delete */
+    remove(debtorId: Id): Promise<void>
+    /** O'chirilgan qarzdorlar (eng yangisi birinchi). Ruxsat: debt.delete */
+    deleted(): Promise<Debtor[]>
+    restore(debtorId: Id): Promise<Debtor>
+    /** Butunlay o'chirish (tiklab bo'lmaydi). To'lov tushgan qarzlar yashirin saqlanadi (kirim hisobi uchun). Qaytaradi: soni */
+    purge(debtorIds: Id[]): Promise<number>
     /** Ism/telefonni tuzatish (telefon boshqa qarzdorniki bo'lsa — rad) */
     rename(debtorId: Id, name: string, phone: string): Promise<Debtor>
   }

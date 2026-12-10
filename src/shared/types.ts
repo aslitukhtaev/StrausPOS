@@ -32,6 +32,8 @@ export type Permission =
   | 'discount.apply'
   | 'debt.view' // Qarzlar sahifasi: qarzdorlar, jurnal, hisobot — faqat ko'rish (to'lov qabul qilish — debt.manage)
   | 'debt.manage' // Qarz to'lovini qabul qilish, qarzdor ismini tuzatish (debt.view ni o'z ichiga oladi)
+  | 'debt.add' // «+ Qarz»: savdosiz qarz yozish (debt.view ni o'z ichiga oladi)
+  | 'debt.delete' // Qarzdorni o'chirish, tiklash va butunlay o'chirish
   | 'payment.edit' // O'tgan (yopilgan) savdoning to'lov turi va summalarini o'zgartirish
   | 'stock.manage'
   | 'reports.view'
@@ -216,6 +218,9 @@ export interface Debtor {
   balance: number
   debtsCount: number
   lastAt: number
+  /** Faqat o'chirilganlar ro'yxatida (debtors.deleted) */
+  deletedAt?: number
+  deletedBy?: string
 }
 
 export interface Payment {
@@ -264,8 +269,11 @@ export interface DebtJournalPayment extends DebtPayment {
 /** Qarzlar jurnali qatori: qarz + qaysi chekdan, kim bergan, nima olingan, to'lovlari */
 export interface DebtJournalRow extends Debt {
   receiptNo: number | null
-  source: 'room' | 'bar'
-  /** Xona nomi yoki "Bar" */
+  /** manual — «+ Qarz» bilan qo'lda yozilgan (cheksiz) */
+  source: 'room' | 'bar' | 'manual'
+  /** Qo'lda yozilgan qarzning izohi */
+  note: string
+  /** Xona nomi, "Bar" yoki "Qo'lda yozilgan" */
   roomName: string
   /** Shu chekning umumiy summasi (qarz qismi — amount) */
   sessionTotal: number

@@ -60,7 +60,7 @@ describe("qarzdorlar ro'yxati va to'lov qabul qilish ruxsatlari", () => {
     expect(rp.cashier).toEqual(['session.pay', 'debt.view'])
     expect(rp.admin).toEqual(['session.pay', 'debt.manage', 'debt.view', 'payment.edit'])
     expect(rp.waiter).toEqual(['session.open'])
-    expect(MIGRATIONS.length).toBe(12)
+    expect(MIGRATIONS.length).toBe(13)
   })
 })
 

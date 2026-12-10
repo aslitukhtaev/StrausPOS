@@ -6,18 +6,20 @@ import { useState } from 'react'
 import type { DebtJournalRow, Debtor } from '@shared/types'
 import { api } from '@/api'
 import {
-  Avatar, Badge, Button, Field, Icon, Input, Modal, Money, formatDateShort, formatDateTime, formatPhone, toast
+  Avatar, Badge, Button, Field, Icon, Input, Modal, Money, confirmDialog, formatDateShort, formatDateTime, formatMoney, formatPhone, toast
 } from '@/ui'
 import { phoneDigits } from '../checkout/methods'
 import { MethodBadge } from '../checkout/MethodBadge'
 import { ReceiptDialog } from '../history/ReceiptDialog'
 import { itemsText } from './model'
 
-export function DebtorDialog({ debtor, debts, canManage, onClose, onPay, onChanged }: {
+export function DebtorDialog({ debtor, debts, canManage, canDelete, onClose, onPay, onChanged, onDeleted }: {
   debtor: Debtor
   /** Shu odamning qarzlari (eng yangisi birinchi) */
   debts: DebtJournalRow[]
   canManage: boolean
+  canDelete: boolean
+  onDeleted: () => void | Promise<unknown>
   onClose: () => void
   onPay: () => void
   onChanged: () => void | Promise<unknown>
@@ -27,6 +29,24 @@ export function DebtorDialog({ debtor, debts, canManage, onClose, onPay, onChang
   const pays = debts
     .flatMap((d) => d.payments.map((p) => ({ ...p, debtAt: d.createdAt, receiptNo: d.receiptNo })))
     .sort((a, b) => b.at - a.at)
+
+  const remove = async () => {
+    const ok = await confirmDialog({
+      title: `"${debtor.name}" ro'yxatdan o'chirilsinmi?`,
+      message: debtor.balance > 0 ? 'Qarzi bor: ' + formatMoney(debtor.balance) + " so'm. «O'chirilganlar» dan tiklash mumkin." : "«O'chirilganlar» dan tiklash mumkin.",
+      confirmText: "O'chirish",
+      cancelText: "Yo'q",
+      danger: true
+    })
+    if (!ok) return
+    try {
+      await api.debtors.remove(debtor.id)
+      toast.success("O'chirildi: " + debtor.name)
+      await onDeleted()
+    } catch (e) {
+      toast.error(e)
+    }
+  }
 
   return (
     <Modal
@@ -45,6 +65,11 @@ export function DebtorDialog({ debtor, debts, canManage, onClose, onPay, onChang
           {canManage && (
             <Button variant="ghost" icon="edit" onClick={() => setEdit(true)} data-testid="debtor-edit">
               Ism / telefon
+            </Button>
+          )}
+          {canDelete && (
+            <Button variant="ghost" icon="trash" onClick={() => void remove()} data-testid="debtor-remove">
+              O'chirish
             </Button>
           )}
           <span className="spacer" />
@@ -89,7 +114,7 @@ export function DebtorDialog({ debtor, debts, canManage, onClose, onPay, onChang
                           ) : '—'}
                         </td>
                         <td className="nowrap t-bold">{d.issuedByName || '—'}</td>
-                        <td className="debts-mini__items">{d.roomName}{d.items.length ? ' · ' + itemsText(d) : ''}</td>
+                        <td className="debts-mini__items">{d.roomName}{d.items.length ? ' · ' + itemsText(d) : ''}{d.note ? ' · ' + d.note : ''}</td>
                         <td className="r"><Money value={d.amount} size="sm" currency={false} /></td>
                         <td className="r"><Money value={d.paid} size="sm" currency={false} tone={d.paid ? 'success' : 'muted'} /></td>
                         <td className="r">
