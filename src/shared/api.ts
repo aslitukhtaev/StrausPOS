@@ -113,7 +113,8 @@ export interface PosApi {
     addProducts(sessionId: Id, items: { productId: Id; qty: number }[], guestId: Id | null, waiterId?: Id | null): Promise<SessionView>
     addService(sessionId: Id, serviceId: Id, guestId: Id | null, providerId: Id | null): Promise<SessionView>
     /** X tugmasi: qaytarish. qty <= faol miqdor. Mahsulot omborga qaytadi. */
-    returnLine(lineId: Id, qty: number, reason: string): Promise<SessionView>
+    /** Probniy chekdan keyin `password` (administrator paroli) majburiy */
+    returnLine(lineId: Id, qty: number, reason: string, password?: string): Promise<SessionView>
   }
 
   // ── To'lov ──

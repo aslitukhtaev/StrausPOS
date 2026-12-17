@@ -482,6 +482,7 @@ export function SessionWorkspace({ sessionId, onBack }: { sessionId: number; onB
         <ReturnLineDialog
           line={dialog.line}
           guestLabel={guestLabel(dialog.line.guestId)}
+          needPassword={view.session.prebillAt != null}
           onClose={() => setDialog(null)}
           onDone={(v) => { setView(v); setDialog(null) }}
         />

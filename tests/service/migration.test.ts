@@ -62,7 +62,7 @@ describe('migratsiya v1 → oxirgi (Delfin Sauna)', () => {
     fs.writeFileSync(file, await buildV1())
     const svc = await PosService.create({ file, clock: new FakeClock().now })
     expect(svc.db.version).toBe(SCHEMA_VERSION)
-    expect(SCHEMA_VERSION).toBe(13)
+    expect(SCHEMA_VERSION).toBe(14)
     // FK yoqilgan va buzilmagan
     expect(svc.db.get<{ foreign_keys: number }>('PRAGMA foreign_keys')!.foreign_keys).toBe(1)
     expect(svc.db.all('PRAGMA foreign_key_check')).toEqual([])
@@ -210,7 +210,7 @@ describe('migratsiya v2 → v3 (xonasiz bar savdosi)', () => {
     const s1 = await svc.sessions.get(1)
     expect(s1.session).toEqual({
       id: 1, kind: 'room', roomId: 1, status: 'closed', openedAt: T0 - 3 * HOUR, closedAt: T0 - 2 * HOUR, openedBy: 1,
-      discount: 0, note: 'izoh', waiterId: 2, waiterPct: 10
+      discount: 0, note: 'izoh', waiterId: 2, waiterPct: 10, prebillAt: null
     })
     expect(s1.room.name).toBe('Sauna 1')
     expect((await svc.checkout.receipt(1)).receiptNo).toBe(7)

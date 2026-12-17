@@ -425,6 +425,10 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE debtors ADD COLUMN purged INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE debts ADD COLUMN note TEXT NOT NULL DEFAULT '';
   ALTER TABLE debts ADD COLUMN created_by INTEGER REFERENCES staff(id);
+  `,
+  // v14 — probniy (oraliq) chek chop etilgan payt: shundan keyin qaytarish (X) administrator parolini talab qiladi.
+  `
+  ALTER TABLE sessions ADD COLUMN prebill_at INTEGER;
   `
 ]
 

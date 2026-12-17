@@ -207,6 +207,27 @@ describe('chek ma’lumotlari', () => {
   })
 })
 
+describe('probniy chekdan keyin qaytarish (X) — parol bilan', () => {
+  it('chekdan oldin erkin; keyin administrator paroli shart; sabab belgilanadi; noto‘g‘ri parol rad', async () => {
+    const { svc, sessionId, loginAs } = await sessionWithBill()
+    await loginAs('cashier')
+    let v = await svc.sessions.get(sessionId)
+    const beer = v.lines.find((l) => l.kind === 'product')!
+    expect(v.session.prebillAt ?? null).toBeNull()
+    v = await svc.lines.returnLine(beer.id, 1, 'xato') // probniy chekdan oldin — parolsiz
+    await svc.checkout.preBill(sessionId)
+    expect((await svc.sessions.get(sessionId)).session.prebillAt).not.toBeNull()
+    await expect(svc.lines.returnLine(beer.id, 1, 'x')).rejects.toThrow('administrator parolini')
+    await expect(svc.lines.returnLine(beer.id, 1, 'x', 'noto‘g‘ri')).rejects.toThrow('paroli noto')
+    const left = (await svc.sessions.get(sessionId)).lines.find((l) => l.id === beer.id)!.activeQty
+    v = await svc.lines.returnLine(beer.id, 1, 'Mijoz ketdi', '2') // standart parol
+    expect(v.lines.find((l) => l.id === beer.id)!.activeQty).toBe(left - 1)
+    await loginAs('owner')
+    const rets = await svc.reports.returns({ from: 0, to: Date.now() + 86_400_000 * 365 })
+    expect(rets.some((r) => r.reason === 'Probniy chekdan keyin: Mijoz ketdi')).toBe(true)
+  })
+})
+
 describe('oraliq chek (checkout.preBill)', () => {
   it('provisional=true, chek raqami YO‘Q va to‘lov raqamini band qilmaydi; HTML katta ogohlantirish bilan', async () => {
     const { svc, sessionId, clock, loginAs } = await sessionWithBill()

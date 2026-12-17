@@ -75,3 +75,6 @@ export function can(
 ): boolean {
   return !!role && effectivePermissions(role, overrides).includes(perm)
 }
+
+/** Probniy chek chiqqan hisobda qaytarish uchun parol kerakligi haqidagi xabar (UI shu matn bo'yicha parol maydonini ochadi) */
+export const PREBILL_RETURN_NEEDS_PASSWORD = "Probniy chek chiqarilgan — qaytarish uchun administrator parolini kiriting"

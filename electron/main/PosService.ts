@@ -16,7 +16,7 @@ import type {
   BarSaleRow, SessionDetail, DebtItem, DebtJournalPayment, DebtJournalRow, StockHistoryRow, Debtor,DebtPayMethod, Department, KitchenDayRow, KitchenRangeReport, KitchenSaleRow, Shift, ShiftRow, ShiftSummary, BotSnapshot, KitchenPayout, SessionHistoryRow, SoldItemRow, VoidedSessionRow, SalesFilter,
   Expense, ExpenseCategory, ProfitReport
 } from '../../src/shared/types'
-import { DEFAULT_ROLE_PERMISSIONS, EDITABLE_ROLES, ALL_PERMISSIONS, ROLE_LABELS, can, effectivePermissions } from '../../src/shared/permissions'
+import { DEFAULT_ROLE_PERMISSIONS, EDITABLE_ROLES, ALL_PERMISSIONS, ROLE_LABELS, PREBILL_RETURN_NEEDS_PASSWORD, can, effectivePermissions } from '../../src/shared/permissions'
 import {
   MS_MIN, buildGuestView, buildLineView, computeTotals, lineAmount, waiterCommission, waiterProductSales
 } from '../../src/shared/billing'
@@ -138,6 +138,7 @@ interface SessionRow {
   waiter_id: number | null; waiter_pct: number; product_sales: number | null; waiter_commission: number | null
   kitchen_sales: number | null; kitchen_share_pct: number | null
   service_charge_pct: number; service_charge: number
+  prebill_at: number | null
 }
 interface GuestRow { id: number; session_id: number; label: string; state: GuestState; paid_minutes: number }
 interface IntervalRow { id: number; guest_id: number; room_id: number; rate: number; start: number; end: number | null }
@@ -177,7 +178,7 @@ const toProduct = (r: ProductRow): Product => ({
 const toService = (r: ServiceRow): ServiceItem => ({ id: r.id, name: r.name, price: r.price, durationMin: r.duration_min, active: !!r.active })
 const toSession = (r: SessionRow): Session => ({
   id: r.id, kind: r.kind === 'bar' ? 'bar' : 'room', roomId: r.kind === 'bar' ? 0 : r.room_id ?? 0, status: r.status, openedAt: r.opened_at, closedAt: r.closed_at, openedBy: r.opened_by, discount: r.discount, note: r.note,
-  waiterId: r.waiter_id ?? null, waiterPct: r.waiter_pct ?? 0
+  waiterId: r.waiter_id ?? null, waiterPct: r.waiter_pct ?? 0, prebillAt: r.prebill_at ?? null
 })
 const toInterval = (r: IntervalRow): TimeInterval => ({ roomId: r.room_id, rate: r.rate, start: r.start, end: r.end })
 const toLine = (r: LineRow): OrderLine => ({
@@ -1537,7 +1538,7 @@ export class PosService implements PosApi {
       return this.view(s.id)
     },
 
-    returnLine: async (lineId, qty, reason) => {
+    returnLine: async (lineId, qty, reason, password) => {
       // To'lanmagan BAR savdosi savatidan olib tashlash — kassir ham qila oladi (session.manage);
       // xona sessiyasidagi qaytarish esa line.return ruxsatini talab qiladi.
       if (!this.viewer && !this.can(this.requireLogin().role, 'session.manage') && !this.can(this.requireLogin().role, 'bar.sale')) fail(PERMISSION_DENIED)
@@ -1548,7 +1549,13 @@ export class PosService implements PosApi {
       const active = l.qty - l.returned_qty
       if (active <= 0) fail('Bu qator allaqachon to‘liq qaytarilgan')
       reqInt(qty, `Qaytarish miqdori 1 dan ${active} gacha bo'lishi kerak`, 1, active)
-      const why = optText(reason, 200)
+      let why = optText(reason, 200)
+      // Probniy chek chiqarilgandan keyin qaytarish — administrator (bekor qilish) paroli bilan; sabab hisobotda ko'rinadi
+      if (s.prebill_at != null) {
+        if (typeof password !== 'string' || password === '') fail(PREBILL_RETURN_NEEDS_PASSWORD)
+        this.checkVoidPassword(password)
+        why = 'Probniy chekdan keyin' + (why ? ': ' + why : '')
+      }
       const now = this.now()
       const settings = this.loadSettings()
       const cancelKitchen = l.kind === 'product' && (l.department === 'kitchen' || !!l.print_ticket) && settings.kitchen.autoPrint
@@ -1681,6 +1688,7 @@ export class PosService implements PosApi {
       const me = this.needForId(sessionId, 'session.manage')
       const s = this.sessionRow(sessionId)
       if (s.status !== 'open') fail("Sessiya yopilgan — to'langan chekni qayta chop eting")
+      this.db.tx(() => this.db.run('UPDATE sessions SET prebill_at=COALESCE(prebill_at, ?) WHERE id=?', [this.now(), s.id]))
       return this.buildReceipt(s.id, { by: me })
     }
   }

@@ -103,6 +103,8 @@ export type SessionKind = 'room' | 'bar'
 
 export interface Session {
   id: Id
+  /** Probniy chek birinchi marta chop etilgan payt (null = chiqarilmagan). Shundan keyin qaytarish (X) parol so'raydi */
+  prebillAt?: number | null
   kind: SessionKind
   /** kind='bar' bo'lsa 0 (SessionView.room — sintetik "Bar" xonasi, id=0) */
   roomId: Id

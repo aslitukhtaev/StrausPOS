@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react'
 import type { GuestView, LineView, RoomCard, SessionView } from '@shared/types'
 import { api } from '@/api'
+import { PREBILL_RETURN_NEEDS_PASSWORD } from '@shared/permissions'
 import { useStaffList } from './staffNames'
 import {
   Button, Field, Icon, Input, Modal, Money, Numpad, Spinner, Stepper, cx, formatMoney, toast, EmptyState
@@ -69,17 +70,26 @@ export function RenameGuestDialog({ guest, onClose, onDone }: { guest: GuestView
 // ───────────── Qaytarish (X) ─────────────
 const REASONS = ['Xato kiritildi', 'Mijoz voz kechdi', 'Sifatsiz']
 
-export function ReturnLineDialog({ line, guestLabel, onClose, onDone }: { line: LineView; guestLabel: string | null; onClose: () => void; onDone: Done }) {
+export function ReturnLineDialog({ line, guestLabel, needPassword, onClose, onDone }: { line: LineView; guestLabel: string | null; needPassword?: boolean; onClose: () => void; onDone: Done }) {
   const [qty, setQty] = useState(line.activeQty)
   const [reason, setReason] = useState('')
+  const [password, setPassword] = useState('')
+  const [ask, setAsk] = useState(!!needPassword)
   const [busy, setBusy] = useState(false)
   const submit = async () => {
     setBusy(true)
     try {
-      const v = await api.lines.returnLine(line.id, qty, reason.trim())
+      if (ask && !password) {
+        toast.warning('Administrator parolini kiriting')
+        setBusy(false)
+        return
+      }
+      const v = await api.lines.returnLine(line.id, qty, reason.trim(), ask ? password : undefined)
       toast.success(`Qaytarildi: ${line.name} × ${qty}`)
       onDone(v)
     } catch (e) {
+      // Ekran eskirgan bo'lsa ham server aytadi: probniy chek chiqqan — parol maydonini ochamiz
+      if (e instanceof Error && e.message === PREBILL_RETURN_NEEDS_PASSWORD) setAsk(true)
       toast.error(e)
       setBusy(false)
     }
@@ -132,6 +142,11 @@ export function ReturnLineDialog({ line, guestLabel, onClose, onDone }: { line: 
           </div>
           <Input aria-label="Sabab" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} placeholder="Yoki o'zingiz yozing…" />
         </Field>
+        {ask && (
+          <Field label="Administrator paroli" hint="Probniy chek chiqarilgan — qaytarish uchun parol kerak">
+            <Input type="password" autoComplete="new-password" icon="key" value={password} onChange={(e) => setPassword(e.target.value)} data-testid="return-password" data-autofocus />
+          </Field>
+        )}
       </div>
     </Modal>
   )
