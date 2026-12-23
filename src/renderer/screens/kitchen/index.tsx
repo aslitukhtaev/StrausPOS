@@ -1,11 +1,11 @@
 /**
- * Oshxona — kunlik hisob-kitob (oshxona jamoasiga har kuni pul berish).
- * Tepada "Bugun" kartasi; oy tanlash; kunlar jadvali (`kitchen.daily`): buyurtmalar, oshxona savdosi,
- * oshxonaga tegishli (savdo × ulush%), berilgan, qoldiq. Kunni bosish → tafsilot va "Pul berish" (`kitchen.payout`, staff.manage).
+ * Oshxona — SMENA bo'yicha hisob-kitob (oshxona jamoasiga har smena pul berish).
+ * Tepada "Joriy smena" kartasi; oy tanlash; smenalar jadvali (`kitchen.shifts`): buyurtmalar, oshxona savdosi,
+ * oshxonaga tegishli (savdo × ulush%), berilgan, qoldiq. Smenani bosish → tafsilot va "Pul berish" (`kitchen.payout`, staff.manage).
  * Hisob backendda; UI faqat ko'rsatadi.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { KitchenDayRow, KitchenPayout } from '@shared/types'
+import type { KitchenPayout, KitchenShiftRow } from '@shared/types'
 import { api } from '@/api'
 import { useApp } from '@/store/app'
 import { useCan } from '@/store/auth'
@@ -42,8 +42,14 @@ const dayLabel = (day: string) => {
 }
 const weekday = (day: string) => WEEKDAYS[dayDate(day).getDay()]
 
-const EMPTY_DAY = (day: string): KitchenDayRow => ({ day, sales: 0, due: 0, paid: 0, balance: 0, orders: 0 })
-const active = (r: KitchenDayRow) => r.orders > 0 || r.sales !== 0 || r.due !== 0 || r.paid !== 0
+const dayKeyOf = (ms: number) => {
+  const d = new Date(ms)
+  return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate())
+}
+/** "22-dekabr · 09:00–21:30" (ochiq smena — "hozirgacha") */
+const shiftLabel = (r: KitchenShiftRow) =>
+  dayLabel(dayKeyOf(r.openedAt)) + ' · ' + formatClock(r.openedAt) + '–' + (r.closedAt != null ? formatClock(r.closedAt) : 'hozirgacha')
+const active = (r: KitchenShiftRow) => r.closedAt == null || r.orders > 0 || r.sales !== 0 || r.due !== 0 || r.paid !== 0
 
 function balTone(r: { balance: number; due: number }): 'accent' | 'success' | 'danger' | 'muted' {
   if (r.balance < 0) return 'danger'
@@ -59,12 +65,12 @@ export default function KitchenScreen() {
   const nowMonth = todayKey().slice(0, 7)
   const [mode, setMode] = useState<'month' | 'range' | 'history'>('month')
   const [month, setMonth] = useState(nowMonth)
-  const [rows, setRows] = useState<KitchenDayRow[] | null>(null)
-  const [today, setToday] = useState<KitchenDayRow | null>(null)
+  const [rows, setRows] = useState<KitchenShiftRow[] | null>(null)
+  const [current, setCurrent] = useState<KitchenShiftRow | null>(null)
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
-  const [openDay, setOpenDay] = useState<string | null>(null)
-  const [payDay, setPayDay] = useState<KitchenDayRow | null>(null)
+  const [openShift, setOpenShift] = useState<number | null>(null)
+  const [payShift, setPayShift] = useState<KitchenShiftRow | null>(null)
   const [ver, setVer] = useState(0)
   const seq = useRef(0)
 
@@ -72,13 +78,12 @@ export default function KitchenScreen() {
     const my = ++seq.current
     setLoading(true)
     setFailed(false)
-    const cur = todayKey()
-    const curMonth = cur.slice(0, 7)
-    Promise.all([api.kitchen.daily(m), m === curMonth ? null : api.kitchen.daily(curMonth)])
+    const curMonth = todayKey().slice(0, 7)
+    Promise.all([api.kitchen.shifts(m), m === curMonth ? null : api.kitchen.shifts(curMonth)])
       .then(([r, curRows]) => {
         if (my !== seq.current) return
         setRows(r)
-        setToday((curRows || r).find((x) => x.day === cur) || EMPTY_DAY(cur))
+        setCurrent((curRows || r).find((x) => x.closedAt == null) || null)
         setLoading(false)
       })
       .catch((e) => {
@@ -91,7 +96,7 @@ export default function KitchenScreen() {
 
   useEffect(() => load(month), [month, load])
 
-  const shown = useMemo(() => (rows || []).filter(active).sort((a, b) => (a.day < b.day ? 1 : -1)), [rows])
+  const shown = useMemo(() => (rows || []).filter(active).sort((a, b) => b.openedAt - a.openedAt), [rows])
   const totals = useMemo(() => {
     const t = { orders: 0, sales: 0, due: 0, paid: 0, balance: 0 }
     for (const r of rows || []) {
@@ -104,23 +109,23 @@ export default function KitchenScreen() {
     return t
   }, [rows])
 
-  const findDay = (day: string): KitchenDayRow =>
-    (rows || []).find((r) => r.day === day) || (today && today.day === day ? today : null) || EMPTY_DAY(day)
+  const findShift = (id: number): KitchenShiftRow | null =>
+    (rows || []).find((r) => r.shiftId === id) || (current && current.shiftId === id ? current : null)
 
   const afterPayout = () => {
-    setPayDay(null)
+    setPayShift(null)
     setVer((v) => v + 1)
     load(month)
   }
 
-  const t = today
+  const t = current
 
   return (
     <div className="kt">
       <PageHeader
         title="Oshxona"
         icon="flame"
-        subtitle={'Kunlik hisob-kitob' + (sharePct != null ? ' · ulush ' + sharePct + '%' : '')}
+        subtitle={'Smena bo\'yicha hisob-kitob' + (sharePct != null ? ' · ulush ' + sharePct + '%' : '')}
         actions={
           <Button variant="secondary" icon="printer" onClick={() => window.print()} disabled={!rows || shown.length === 0}>
             Chop etish
@@ -138,13 +143,13 @@ export default function KitchenScreen() {
         <Card tone="accent" padding="lg" className="kt-today" data-testid="kt-today">
           <div className="kt-today__head">
             <div>
-              <div className="kt-today__label"><Icon name="calendar" size={22} /> Bugun · {dayLabel(t.day)}, {weekday(t.day)}</div>
+              <div className="kt-today__label"><Icon name="clock" size={22} /> Joriy smena · {shiftLabel(t)}</div>
               <div className="kt-today__orders">{t.orders} ta buyurtma</div>
             </div>
             <div className="kt-today__actions">
-              <Button variant="secondary" icon="eye" onClick={() => setOpenDay(t.day)}>Tafsilot</Button>
+              <Button variant="secondary" icon="eye" onClick={() => setOpenShift(t.shiftId)}>Tafsilot</Button>
               {canPay && (
-                <Button variant="primary" size="lg" icon="cash" disabled={t.balance <= 0} onClick={() => setPayDay(t)} data-testid="kt-today-pay">
+                <Button variant="primary" size="lg" icon="cash" disabled={t.balance <= 0} onClick={() => setPayShift(t)} data-testid="kt-today-pay">
                   Pul berish
                 </Button>
               )}
@@ -222,7 +227,7 @@ export default function KitchenScreen() {
             <table className="ui-table kt-table" data-testid="kt-table">
               <thead>
                 <tr>
-                  <th>Kun</th>
+                  <th>Smena</th>
                   <th className="r">Buyurtmalar</th>
                   <th className="r">Savdo</th>
                   <th className="r">Oshxonaga</th>
@@ -234,22 +239,22 @@ export default function KitchenScreen() {
               <tbody>
                 {shown.map((r) => (
                   <tr
-                    key={r.day}
-                    className={cx('kt-row', t && r.day === t.day && 'is-today')}
+                    key={r.shiftId}
+                    className={cx('kt-row', r.closedAt == null && 'is-today')}
                     tabIndex={0}
-                    onClick={() => setOpenDay(r.day)}
+                    onClick={() => setOpenShift(r.shiftId)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault()
-                        setOpenDay(r.day)
+                        setOpenShift(r.shiftId)
                       }
                     }}
-                    data-testid={'kt-row-' + r.day}
+                    data-testid={'kt-row-' + r.shiftId}
                   >
                     <td>
                       <div className="kt-day">
-                        <span className="kt-day__d">{dayLabel(r.day)}</span>
-                        <span className="kt-day__w">{t && r.day === t.day ? 'Bugun' : weekday(r.day)}</span>
+                        <span className="kt-day__d">{dayLabel(dayKeyOf(r.openedAt))} · {formatClock(r.openedAt)}–{r.closedAt != null ? formatClock(r.closedAt) : 'hozirgacha'}</span>
+                        <span className="kt-day__w">{r.closedAt == null ? 'Joriy smena' : weekday(dayKeyOf(r.openedAt))}{r.openedByName ? ' · ' + r.openedByName : ''}</span>
                       </div>
                     </td>
                     <td className="r num">{r.orders}</td>
@@ -270,7 +275,7 @@ export default function KitchenScreen() {
                             icon="cash"
                             onClick={(e) => {
                               e.stopPropagation()
-                              setPayDay(r)
+                              setPayShift(r)
                             }}
                           >
                             Berish
@@ -300,31 +305,31 @@ export default function KitchenScreen() {
 
       </>)}
 
-      {openDay && (
-        <DayDialog
-          key={openDay + '-' + ver}
-          row={findDay(openDay)}
+      {openShift != null && findShift(openShift) && (
+        <ShiftDialog
+          key={openShift + '-' + ver}
+          row={findShift(openShift)!}
           canPay={canPay}
-          onClose={() => setOpenDay(null)}
-          onPay={() => setPayDay(findDay(openDay))}
+          onClose={() => setOpenShift(null)}
+          onPay={() => setPayShift(findShift(openShift))}
         />
       )}
-      {payDay && <PayoutDialog row={payDay} onClose={() => setPayDay(null)} onDone={afterPayout} />}
+      {payShift && <PayoutDialog row={payShift} onClose={() => setPayShift(null)} onDone={afterPayout} />}
     </div>
   )
 }
 
-/* ───────────── Kun tafsiloti ───────────── */
-function DayDialog({ row, canPay, onClose, onPay }: { row: KitchenDayRow; canPay: boolean; onClose: () => void; onPay: () => void }) {
+/* ───────────── Smena tafsiloti ───────────── */
+function ShiftDialog({ row, canPay, onClose, onPay }: { row: KitchenShiftRow; canPay: boolean; onClose: () => void; onPay: () => void }) {
   const [payouts, setPayouts] = useState<KitchenPayout[] | null>(null)
   const [failed, setFailed] = useState(false)
 
   useEffect(() => {
     let alive = true
     api.kitchen
-      .payouts(row.day.slice(0, 7))
+      .payouts(dayKeyOf(row.openedAt).slice(0, 7))
       .then((p) => {
-        if (alive) setPayouts(p.filter((x) => x.day === row.day).sort((a, b) => b.at - a.at))
+        if (alive) setPayouts(p.filter((x) => x.shiftId === row.shiftId).sort((a, b) => b.at - a.at))
       })
       .catch((e) => {
         if (!alive) return
@@ -334,15 +339,15 @@ function DayDialog({ row, canPay, onClose, onPay }: { row: KitchenDayRow; canPay
     return () => {
       alive = false
     }
-  }, [row.day])
+  }, [row.shiftId, row.openedAt])
 
   return (
     <Modal
       open
       onClose={onClose}
       size="lg"
-      title={'Oshxona · ' + dayLabel(row.day)}
-      subtitle={weekday(row.day) + ' · ' + row.orders + ' ta buyurtma'}
+      title={'Oshxona · ' + shiftLabel(row)}
+      subtitle={(row.openedByName ? 'Smenani ochdi: ' + row.openedByName + ' · ' : '') + row.orders + ' ta buyurtma'}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>Yopish</Button>
@@ -381,7 +386,7 @@ function DayDialog({ row, canPay, onClose, onPay }: { row: KitchenDayRow; canPay
           </div>
           {!payouts && !failed && <div className="kt-center"><Spinner size={32} /></div>}
           {failed && <div className="kt-empty">Tarixni yuklab bo'lmadi</div>}
-          {payouts && payouts.length === 0 && <div className="kt-empty">Bu kun uchun hali pul berilmagan</div>}
+          {payouts && payouts.length === 0 && <div className="kt-empty">Bu smena uchun hali pul berilmagan</div>}
           {payouts && payouts.length > 0 && (
             <ul className="kt-payouts" data-testid="kt-payouts">
               {payouts.map((p) => (
@@ -402,7 +407,7 @@ function DayDialog({ row, canPay, onClose, onPay }: { row: KitchenDayRow; canPay
 }
 
 /* ───────────── Pul berish ───────────── */
-function PayoutDialog({ row, onClose, onDone }: { row: KitchenDayRow; onClose: () => void; onDone: () => void }) {
+function PayoutDialog({ row, onClose, onDone }: { row: KitchenShiftRow; onClose: () => void; onDone: () => void }) {
   const rest = Math.max(0, row.balance)
   const [amount, setAmount] = useState(rest)
   const [note, setNote] = useState('')
@@ -414,8 +419,8 @@ function PayoutDialog({ row, onClose, onDone }: { row: KitchenDayRow; onClose: (
     if (amount > rest) return toast.warning("Balans yetarli emas: ko'pi bilan " + formatMoney(rest) + " so'm berish mumkin")
     setBusy(true)
     try {
-      await api.kitchen.payout(row.day, amount, note.trim())
-      toast.success('Oshxonaga ' + formatMoney(amount) + " so'm berildi", { description: dayLabel(row.day) + ' · ' + formatClock(getNow()) })
+      await api.kitchen.payout(row.shiftId, amount, note.trim())
+      toast.success('Oshxonaga ' + formatMoney(amount) + " so'm berildi", { description: shiftLabel(row) + ' · ' + formatClock(getNow()) })
       onDone()
     } catch (e) {
       toast.error(e)
@@ -431,7 +436,7 @@ function PayoutDialog({ row, onClose, onDone }: { row: KitchenDayRow; onClose: (
       onClose={onClose}
       size="sm"
       title="Oshxonaga pul berish"
-      subtitle={dayLabel(row.day) + ', ' + weekday(row.day)}
+      subtitle={'Smena: ' + shiftLabel(row)}
       dismissible={!busy}
       footer={
         <>

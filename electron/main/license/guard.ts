@@ -22,7 +22,7 @@ export const READ_METHODS: ReadonlySet<string> = new Set([
   'catalog.categories', 'catalog.products', 'catalog.services',
   'debts.list', 'debts.payments', 'debts.journal', 'catalog.stockHistory',
   'debtors.search', 'debtors.list', 'debtors.debts', 'debtors.deleted',
-  'kitchen.daily', 'kitchen.range', 'kitchen.history', 'kitchen.payouts',
+  'kitchen.daily', 'kitchen.shifts', 'kitchen.range', 'kitchen.history', 'kitchen.payouts',
   'reports.sales', 'reports.returns', 'reports.sessions',
   'expenses.list', 'expenses.categories', 'profit.report',
   'waiters.monthly', 'waiters.sessions', 'waiters.payouts', 'waiters.list',

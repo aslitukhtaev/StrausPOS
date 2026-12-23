@@ -269,17 +269,23 @@ describe('oshxona kunlik hisobi', () => {
     const e = await svc.sessions.open(rooms.vip, 1, 60)
     await svc.lines.addProduct(e.session.id, k.osh.id, 1, null)
 
-    await svc.kitchen.payout('2026-01-15', 100_000, ' kechki ')
-    await svc.kitchen.payout('2026-01-15', 4_000, '')
-    expect(await svc.kitchen.daily('2026-01')).toEqual([
-      { day: '2026-01-15', sales: 140_000, due: 104_000, paid: 104_000, balance: 0, orders: 2 },
-      { day: '2026-01-16', sales: 35_000, due: 14_000, paid: 0, balance: 14_000, orders: 1 }
+    const sid = (await svc.shifts.current())!.shift.id
+    await svc.kitchen.payout(sid, 100_000, ' kechki ')
+    await svc.kitchen.payout(sid, 4_000, '')
+    expect((await svc.kitchen.daily('2026-01')).map((d) => [d.day, d.sales, d.due, d.orders])).toEqual([
+      ['2026-01-15', 140_000, 104_000, 2],
+      ['2026-01-16', 35_000, 14_000, 1]
     ])
     expect(await svc.kitchen.daily('2026-02')).toEqual([])
+    // Smena bo'yicha: bitta smena ichida ikkala kun
+    expect(await svc.kitchen.shifts('2026-01')).toEqual([
+      { shiftId: sid, openedAt: T0, closedAt: null, openedByName: 'Ega', sales: 175_000, due: 118_000, paid: 104_000, balance: 14_000, orders: 3 }
+    ])
+    expect(await svc.kitchen.shifts('2026-02')).toEqual([])
     const pays = await svc.kitchen.payouts('2026-01')
-    expect(pays.map((p) => [p.day, p.amount, p.note])).toEqual([
-      ['2026-01-15', 100_000, 'kechki'],
-      ['2026-01-15', 4_000, '']
+    expect(pays.map((p) => [p.shiftId, p.amount, p.note])).toEqual([
+      [sid, 100_000, 'kechki'],
+      [sid, 4_000, '']
     ])
     expect(pays[0]).toMatchObject({ by: ctx.staff.owner.id, at: clock.t })
     // Hisobot: oshxona mahsulotlari ham mahsulot tushumida
@@ -289,21 +295,24 @@ describe('oshxona kunlik hisobi', () => {
 
   it('tekshiruvlar va ruxsatlar: payout — staff.manage, daily/payouts — reports.view', async () => {
     const { svc, loginAs } = await kitchenCtx()
-    await expect(svc.kitchen.payout('2026-1-15', 1000, '')).rejects.toThrow("Kun noto'g'ri")
-    await expect(svc.kitchen.payout('2026-02-30', 1000, '')).rejects.toThrow("Kun noto'g'ri")
-    await expect(svc.kitchen.payout('2026-01-16', 1000, '')).rejects.toThrow('Kelajak')
-    await expect(svc.kitchen.payout('2026-01-15', 0, '')).rejects.toThrow('Summa')
-    await expect(svc.kitchen.payout('2026-01-15', 10.5, '')).rejects.toThrow('Summa')
+    const sid = (await svc.shifts.current())!.shift.id
+    await expect(svc.kitchen.payout(99_999, 1000, '')).rejects.toThrow('Smena topilmadi')
+    await expect(svc.kitchen.payout(1.5, 1000, '')).rejects.toThrow('Smena topilmadi')
+    await expect(svc.kitchen.payout(sid, 0, '')).rejects.toThrow('Summa')
+    await expect(svc.kitchen.payout(sid, 10.5, '')).rejects.toThrow('Summa')
     await expect(svc.kitchen.daily('2026-13')).rejects.toThrow('Oy noto')
+    await expect(svc.kitchen.shifts('2026-13')).rejects.toThrow('Oy noto')
     await loginAs('admin')
     await expect(svc.kitchen.daily('2026-01')).resolves.toEqual([])
+    await expect(svc.kitchen.shifts('2026-01')).resolves.toHaveLength(1)
     await expect(svc.kitchen.payouts('2026-01')).resolves.toEqual([])
-    await expect(svc.kitchen.payout('2026-01-15', 1000, '')).rejects.toThrow(DENIED)
+    await expect(svc.kitchen.payout(sid, 1000, '')).rejects.toThrow(DENIED)
     for (const who of ['cashier', 'waiter'] as const) {
       await loginAs(who)
       await expect(svc.kitchen.daily('2026-01')).rejects.toThrow(DENIED)
+      await expect(svc.kitchen.shifts('2026-01')).rejects.toThrow(DENIED)
       await expect(svc.kitchen.payouts('2026-01')).rejects.toThrow(DENIED)
-      await expect(svc.kitchen.payout('2026-01-15', 1000, '')).rejects.toThrow(DENIED)
+      await expect(svc.kitchen.payout(sid, 1000, '')).rejects.toThrow(DENIED)
     }
   })
 
@@ -366,7 +375,7 @@ describe('oshxona hisobi: vaqt oralig‘i (soat:daqiqa)', () => {
     await sellAt(12, 30, 2) // 80 000
     await sellAt(15, 0, 1) // 40 000
     clock.t = new Date(2026, 0, 15, 12, 45).getTime()
-    await svc.kitchen.payout('2026-01-15', 30_000, 'oshpaz')
+    await svc.kitchen.payout((await svc.shifts.current())!.shift.id, 30_000, 'oshpaz')
     const at = (hh: number, mm: number) => new Date(2026, 0, 15, hh, mm).getTime()
 
     const mid = await svc.kitchen.range({ from: at(12, 0), to: at(13, 0) })
@@ -413,12 +422,45 @@ describe('oshxona: tarix va pul berish chegarasi', () => {
     const total = (await svc.sessions.get(v0.session.id)).total
     await svc.checkout.pay(v0.session.id, [{ method: 'cash', amount: total }], null)
     await loginAs('owner')
-    const day = new Date(clock.t)
-    const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`
+    const key = (await svc.shifts.current())!.shift.id
     await expect(svc.kitchen.payout(key, 40_001, '')).rejects.toThrow('balansi yetarli emas')
     await svc.kitchen.payout(key, 25_000, '')
     await expect(svc.kitchen.payout(key, 15_001, '')).rejects.toThrow('berilishi mumkin: 15000')
     await svc.kitchen.payout(key, 15_000, '')
     await expect(svc.kitchen.payout(key, 1, '')).rejects.toThrow('balansi yetarli emas')
+  })
+})
+
+describe('oshxona: smena bo\'yicha pul berish', () => {
+  it('har smena alohida hisoblanadi; yopilgan smena qoldig\'i ham beriladi; boshqa smena hisobidan berib bo\'lmaydi', async () => {
+    const ctx = await kitchenCtx()
+    const { svc, rooms, k, clock, loginAs } = ctx
+    const sell = async (qty: number) => {
+      const v0 = await svc.sessions.open(rooms.s1, 1, 60)
+      await svc.lines.addProduct(v0.session.id, k.osh.id, qty, null) // Osh 40 000
+      await payAll(ctx, v0.session.id)
+    }
+    await loginAs('owner')
+    const s1 = (await svc.shifts.current())!.shift.id
+    await sell(1) // 1-smena: 40 000
+    clock.advanceMin(600)
+    const opened = await svc.shifts.open() // 1-smena yopiladi, 2-smena ochiladi
+    const s2 = opened.shift.shift.id
+    expect(s2).not.toBe(s1)
+    await sell(2) // 2-smena: 80 000
+    const rows = await svc.kitchen.shifts('2026-01')
+    expect(rows.map((r) => [r.shiftId, r.sales, r.due, r.balance, r.orders, r.closedAt == null])).toEqual([
+      [s2, 80_000, 80_000, 80_000, 1, true],
+      [s1, 40_000, 40_000, 40_000, 1, false]
+    ])
+    // Yopilgan 1-smena uchun pul berish mumkin, lekin faqat o'z qoldig'i ichida
+    await expect(svc.kitchen.payout(s1, 40_001, '')).rejects.toThrow('berilishi mumkin: 40000')
+    await svc.kitchen.payout(s1, 40_000, 'kecha')
+    await svc.kitchen.payout(s2, 30_000, '')
+    const after = await svc.kitchen.shifts('2026-01')
+    expect(after.map((r) => [r.shiftId, r.paid, r.balance])).toEqual([[s2, 30_000, 50_000], [s1, 40_000, 0]])
+    await expect(svc.kitchen.payout(s1, 1, '')).rejects.toThrow('balansi yetarli emas')
+    const pays = await svc.kitchen.payouts('2026-01')
+    expect(pays.filter((p) => p.shiftId === s1)).toHaveLength(1)
   })
 })

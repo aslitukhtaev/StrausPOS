@@ -13,7 +13,7 @@ import type {
   AppSettings, Debt, DebtPayment, DebtorInput, Guest, GuestState, Id, OrderLine, Payment, PaymentInput, PayMethod,
   Permission, Product, ProductCategory, ReceiptData, ReceiptSettings, ReportRange, ReturnRecord, Role, Room, RoomCard,
   SalesReport, ServiceItem, Session, SessionKind, SessionView, Staff, TimeInterval, WaiterMonthRow, WaiterPayout, WaiterSessionRow,
-  BarSaleRow, SessionDetail, DebtItem, DebtJournalPayment, DebtJournalRow, StockHistoryRow, Debtor,DebtPayMethod, Department, KitchenDayRow, KitchenRangeReport, KitchenSaleRow, Shift, ShiftRow, ShiftSummary, BotSnapshot, KitchenPayout, SessionHistoryRow, SoldItemRow, VoidedSessionRow, SalesFilter,
+  BarSaleRow, SessionDetail, DebtItem, DebtJournalPayment, DebtJournalRow, StockHistoryRow, Debtor,DebtPayMethod, Department, KitchenDayRow, KitchenShiftRow, KitchenRangeReport, KitchenSaleRow, Shift, ShiftRow, ShiftSummary, BotSnapshot, KitchenPayout, SessionHistoryRow, SoldItemRow, VoidedSessionRow, SalesFilter,
   Expense, ExpenseCategory, ProfitReport
 } from '../../src/shared/types'
 import { DEFAULT_ROLE_PERMISSIONS, EDITABLE_ROLES, ALL_PERMISSIONS, ROLE_LABELS, PREBILL_RETURN_NEEDS_PASSWORD, can, effectivePermissions } from '../../src/shared/permissions'
@@ -160,7 +160,7 @@ interface DebtorRow {
   total: number | null; paid: number | null; n: number | null; last_at: number | null
   deleted_at: number | null; deleted_by: number | null; purged: number
 }
-interface KitchenPayoutRow { id: number; day: string; amount: number; note: string; at: number; by: number }
+interface KitchenPayoutRow { id: number; day: string; amount: number; note: string; at: number; by: number; shift_id: number | null }
 interface ReturnRow { id: number; line_id: number; session_id: number; qty: number; reason: string; at: number; by: number }
 interface PayoutRow { id: number; staff_id: number; month: string; amount: number; note: string; at: number; by: number }
 
@@ -215,7 +215,7 @@ const toDebtor = (r: DebtorRow): Debtor => {
   const paid = r.paid ?? 0
   return { id: r.id, name: r.name, phone: r.phone, total, paid, balance: total - paid, debtsCount: r.n ?? 0, lastAt: r.last_at ?? r.created_at }
 }
-const toKitchenPayout = (r: KitchenPayoutRow): KitchenPayout => ({ id: r.id, day: r.day, amount: r.amount, note: r.note, at: r.at, by: r.by })
+const toKitchenPayout = (r: KitchenPayoutRow): KitchenPayout => ({ id: r.id, day: r.day, shiftId: r.shift_id ?? null, amount: r.amount, note: r.note, at: r.at, by: r.by })
 const toDebtPayment = (r: DebtPaymentRow): DebtPayment => ({ id: r.id, debtId: r.debt_id, method: r.method, amount: r.amount, at: r.at, by: r.by })
 const toReturn = (r: ReturnRow): ReturnRecord => ({ id: r.id, lineId: r.line_id, sessionId: r.session_id, qty: r.qty, reason: r.reason, at: r.at, by: r.by })
 const toPayout = (r: PayoutRow): WaiterPayout => ({ id: r.id, staffId: r.staff_id, month: r.month, amount: r.amount, note: r.note, at: r.at, by: r.by })
@@ -2271,6 +2271,21 @@ export class PosService implements PosApi {
   }
 
   // ═════════════ OSHXONA ═════════════
+  /** Smena davomida (opened_at ≤ yopilgan vaqt < closed_at; ochiq smenada — hozirgacha) yopilgan sessiyalardagi oshxona savdosi va ulushi */
+  private kitchenShiftTotals(sh: ShiftDbRow): { sales: number; due: number; orders: number } {
+    const to = sh.closed_at ?? this.now() + 1
+    const out = { sales: 0, due: 0, orders: 0 }
+    for (const s of this.db.all<{ kitchen_sales: number; kitchen_share_pct: number | null }>(
+      `SELECT kitchen_sales, kitchen_share_pct FROM sessions WHERE status='closed' AND cancelled=0 AND kitchen_sales > 0 AND closed_at>=? AND closed_at<?`,
+      [sh.opened_at, Math.max(to, sh.opened_at)]
+    )) {
+      out.sales += s.kitchen_sales
+      out.due += waiterCommission(s.kitchen_sales, s.kitchen_share_pct ?? 100)
+      out.orders++
+    }
+    return out
+  }
+
   kitchen: PosApi['kitchen'] = {
     daily: async (month) => {
       this.needRead('kitchen.view')
@@ -2376,21 +2391,35 @@ export class PosService implements PosApi {
         }))
     },
 
-    payout: async (day, amount, note) => {
+    shifts: async (month) => {
+      this.needRead('kitchen.view')
+      const r = monthRange(month)
+      const names = this.staffNames()
+      return this.db
+        .all<ShiftDbRow>('SELECT * FROM shifts WHERE opened_at>=? AND opened_at<? ORDER BY id DESC', [r.from, r.to])
+        .map((sh): KitchenShiftRow => {
+          const k = this.kitchenShiftTotals(sh)
+          const paid = this.db.get<{ a: number | null }>('SELECT SUM(amount) AS a FROM kitchen_payouts WHERE shift_id=?', [sh.id])?.a ?? 0
+          return {
+            shiftId: sh.id, openedAt: sh.opened_at, closedAt: sh.closed_at, openedByName: names.get(sh.opened_by) ?? '',
+            sales: k.sales, due: k.due, paid, balance: k.due - paid, orders: k.orders
+          }
+        })
+    },
+
+    payout: async (shiftId, amount, note) => {
       const me = this.need('staff.manage')
-      const d = dayStart(day)
-      if (d.from > this.now()) fail("Kelajak kun uchun pul berib bo'lmaydi")
+      if (!isInt(shiftId)) fail('Smena topilmadi')
+      const sh = this.db.get<ShiftDbRow>('SELECT * FROM shifts WHERE id=?', [shiftId])
+      if (!sh) fail('Smena topilmadi')
       reqInt(amount, "Summa musbat butun son bo'lishi kerak", 1, 1_000_000_000)
-      // Kunlik balansdan ortiq pul berib bo'lmaydi
-      let due = 0
-      for (const s of this.db.all<{ kitchen_sales: number; kitchen_share_pct: number | null }>(
-        `SELECT kitchen_sales, kitchen_share_pct FROM sessions WHERE status='closed' AND cancelled=0 AND kitchen_sales > 0 AND closed_at>=? AND closed_at<?`,
-        [d.from, addDaysMs(d.from, 1)]
-      )) due += waiterCommission(s.kitchen_sales, s.kitchen_share_pct ?? 100)
-      const given = this.db.get<{ a: number | null }>('SELECT SUM(amount) AS a FROM kitchen_payouts WHERE day=?', [d.day])?.a ?? 0
+      // Smena balansidan ortiq pul berib bo'lmaydi (smena yopilgan bo'lsa ham qoldiq berilishi mumkin)
+      const due = this.kitchenShiftTotals(sh).due
+      const given = this.db.get<{ a: number | null }>('SELECT SUM(amount) AS a FROM kitchen_payouts WHERE shift_id=?', [sh.id])?.a ?? 0
       if (amount > due - given) fail(`Oshxonaning balansi yetarli emas (berilishi mumkin: ${Math.max(0, due - given)} so'm)`)
+      const now = this.now()
       const id = this.db.tx(() =>
-        this.db.insert('INSERT INTO kitchen_payouts(day, amount, note, at, by) VALUES(?,?,?,?,?)', [d.day, amount, optText(note, 200), this.now(), me.id])
+        this.db.insert('INSERT INTO kitchen_payouts(day, amount, note, at, by, shift_id) VALUES(?,?,?,?,?,?)', [localDay(now), amount, optText(note, 200), now, me.id, sh.id])
       )
       return toKitchenPayout(this.db.get<KitchenPayoutRow>('SELECT * FROM kitchen_payouts WHERE id=?', [id])!)
     },

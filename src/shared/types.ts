@@ -653,6 +653,21 @@ export interface KitchenDayRow {
   orders: number
 }
 
+/** Oshxona smena hisobi: smena davomida YOPILGAN sessiyalardagi oshxona savdosi va unga tegishli ulush */
+export interface KitchenShiftRow {
+  shiftId: Id
+  openedAt: number
+  /** null — smena hozir ochiq */
+  closedAt: number | null
+  openedByName: string
+  sales: number
+  due: number
+  /** Shu smena hisobidan berilgan pul */
+  paid: number
+  balance: number
+  orders: number
+}
+
 /** Oshxona hisobi ixtiyoriy vaqt oralig'i (soat:daqiqagacha) uchun. Savdo — hisob yopilgan vaqt, berilgan pul — berilgan vaqt bo'yicha */
 export interface KitchenRangeReport {
   range: ReportRange
@@ -691,6 +706,8 @@ export interface KitchenSaleRow {
 export interface KitchenPayout {
   id: Id
   day: string
+  /** Qaysi smena hisobidan berilgan (eski yozuvlarda vaqt mos smena topilmasa null) */
+  shiftId: Id | null
   amount: number
   note: string
   at: number

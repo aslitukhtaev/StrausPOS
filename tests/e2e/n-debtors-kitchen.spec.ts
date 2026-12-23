@@ -187,11 +187,11 @@ test('Oshxona: kunlik hisob (ulush %), "Bugun" kartasi, pul berish va tarix; soz
 
   await pos.nav('Oshxona')
   const today = page.getByTestId('kt-today')
-  await expect(today).toContainText('Bugun')
+  await expect(today).toContainText('Joriy smena')
   await expect(today).toContainText('1 ta buyurtma')
   await expect(today).toContainText(fm(sales))
   await expect(today.locator('.kt-stat.is-main')).toContainText(fm(due))
-  const row = page.getByTestId('kt-row-2026-10-01')
+  const row = page.locator('[data-testid^="kt-row-"]').first()
   await expect(row).toContainText(fm(sales))
   await expect(row).toContainText(fm(due))
 
@@ -205,14 +205,14 @@ test('Oshxona: kunlik hisob (ulush %), "Bugun" kartasi, pul berish va tarix; soz
   await expect(pos.toast('Oshxonaga ' + fm(due - 5_000) + " so'm berildi")).toBeVisible()
   await expect(today.locator('.kt-stat.is-main')).toContainText('5 000')
 
-  // Kun tafsiloti: tarix
+  // Smena tafsiloti: tarix
   await row.click()
   const dd = pos.dialog(/Oshxona · 1-oktabr/)
   await expect(dd.getByTestId('kt-payouts').locator('li')).toHaveCount(1)
   await expect(dd.getByTestId('kt-payouts')).toContainText('Oshpazga naqd')
   await dd.getByRole('button', { name: 'Yopish', exact: true }).last().click()
 
-  const daily = await pos.backend.rpc<{ day: string; sales: number; due: number; paid: number; balance: number }[]>('kitchen.daily', '2026-10')
-  expect(daily).toEqual([expect.objectContaining({ day: '2026-10-01', sales, due, paid: due - 5_000, balance: 5_000, orders: 1 })])
+  const shifts = await pos.backend.rpc<{ sales: number; due: number; paid: number; balance: number; orders: number }[]>('kitchen.shifts', '2026-10')
+  expect(shifts).toEqual([expect.objectContaining({ sales, due, paid: due - 5_000, balance: 5_000, orders: 1 })])
   void MIN
 })

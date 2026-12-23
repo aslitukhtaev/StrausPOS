@@ -26,7 +26,7 @@ const MAP: MethodMap = {
   },
   debts: { list: true, add: true, pay: true, payments: true, journal: true },
   debtors: { search: true, list: true, debts: true, pay: true, rename: true, remove: true, deleted: true, restore: true, purge: true },
-  kitchen: { daily: true, range: true, history: true, payout: true, payouts: true, reprint: true },
+  kitchen: { daily: true, shifts: true, range: true, history: true, payout: true, payouts: true, reprint: true },
   bot: { status: true, save: true, test: true },
   shifts: { current: true, open: true, close: true, list: true },
   staff: { list: true, save: true, changePin: true },

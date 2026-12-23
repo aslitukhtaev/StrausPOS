@@ -8,7 +8,7 @@
 import type {
   AppSettings, Debt, DebtPayment, DebtorInput, Guest, Id, OrderLine, PaymentInput, Product, ProductCategory,
   ReceiptData, ReportRange, Role, Room, RoomCard, SalesReport, ServiceItem, SessionView, Staff,
-  WaiterMonthRow, WaiterPayout, WaiterSessionRow, BarSaleRow, LicenseStatus, Debtor, DebtPayMethod, KitchenDayRow, KitchenRangeReport, KitchenSaleRow, KitchenPayout, NetworkStatus, DiscoveredServer, ConnectionInfo, SessionHistoryRow, SessionDetail, VoidedSessionRow, SalesFilter, Shift, ShiftRow, ShiftSummary, BotStatus, SoldItemRow, Expense, ExpenseCategory, ProfitReport, DebtJournalRow, StockHistoryRow
+  WaiterMonthRow, WaiterPayout, WaiterSessionRow, BarSaleRow, LicenseStatus, Debtor, DebtPayMethod, KitchenDayRow, KitchenShiftRow, KitchenRangeReport, KitchenSaleRow, KitchenPayout, NetworkStatus, DiscoveredServer, ConnectionInfo, SessionHistoryRow, SessionDetail, VoidedSessionRow, SalesFilter, Shift, ShiftRow, ShiftSummary, BotStatus, SoldItemRow, Expense, ExpenseCategory, ProfitReport, DebtJournalRow, StockHistoryRow
 } from './types'
 import type { Permission } from './types'
 
@@ -210,7 +210,10 @@ export interface PosApi {
     range(range: ReportRange): Promise<KitchenRangeReport>
     /** Oshxona tarixi: oraliqda qo'shilgan oshxona mahsulotlari (qaysi sessiyada, kim qo'shgan). Ruxsat: kitchen.view */
     history(range: ReportRange): Promise<KitchenSaleRow[]>
-    payout(day: string, amount: number, note: string): Promise<KitchenPayout>
+    /** Oy ichida ochilgan smenalar bo'yicha oshxona hisobi (eng yangisi birinchi). Ruxsat: kitchen.view */
+    shifts(month: string): Promise<KitchenShiftRow[]>
+    /** Smena hisobidan pul berish (smena yopilgan bo'lsa ham). Ruxsat: staff.manage */
+    payout(shiftId: number, amount: number, note: string): Promise<KitchenPayout>
     payouts(month: string): Promise<KitchenPayout[]>
     /** Oshxona chekini qayta chop etish (sessiyadagi barcha faol oshxona qatorlari) */
     reprint(sessionId: Id): Promise<void>

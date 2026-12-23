@@ -429,6 +429,14 @@ export const MIGRATIONS: string[] = [
   // v14 — probniy (oraliq) chek chop etilgan payt: shundan keyin qaytarish (X) administrator parolini talab qiladi.
   `
   ALTER TABLE sessions ADD COLUMN prebill_at INTEGER;
+  `,
+  // v15 — 2.4.2: oshxonaga pul berish smena bo'yicha. Eski to'lovlar vaqti (at) bo'yicha o'sha vaqtdagi smenaga biriktiriladi.
+  `
+  ALTER TABLE kitchen_payouts ADD COLUMN shift_id INTEGER REFERENCES shifts(id);
+  UPDATE kitchen_payouts SET shift_id = (
+    SELECT s.id FROM shifts s WHERE s.opened_at <= kitchen_payouts.at AND (s.closed_at IS NULL OR kitchen_payouts.at < s.closed_at) ORDER BY s.id DESC LIMIT 1
+  );
+  CREATE INDEX idx_kitchen_payouts_shift ON kitchen_payouts(shift_id);
   `
 ]
 
