@@ -265,6 +265,23 @@ describe('oylik hisob-kitob', () => {
     expect((await svc.waiters.monthly('2026-01')).some((x) => x.staffId === staff.waiter2.id)).toBe(true)
     expect((await svc.waiters.monthly('2026-02')).some((x) => x.staffId === staff.waiter2.id)).toBe(false)
   })
+
+  it('usul saqlanadi (standart naqd); noto‘g‘ri usul rad; kassadagi naqddan faqat naqd ayiriladi', async () => {
+    const { svc, staff, clock } = await scenario()
+    const cash = await svc.waiters.payout(staff.waiter.id, '2026-01', 1_000, '')
+    expect(cash.method).toBe('cash')
+    const card = await svc.waiters.payout(staff.waiter.id, '2026-01', 2_000, 'Click', 'card')
+    const term = await svc.waiters.payout(staff.waiter.id, '2026-01', 500, '', 'terminal')
+    expect([card.method, term.method]).toEqual(['card', 'terminal'])
+    await expect(svc.waiters.payout(staff.waiter.id, '2026-01', 100, '', 'debt' as never)).rejects.toThrow("To'lov usuli noto'g'ri")
+    await expect(svc.waiters.payout(staff.waiter.id, '2026-01', 100, '', 5 as never)).rejects.toThrow("To'lov usuli noto'g'ri")
+    expect((await svc.waiters.payouts(staff.waiter.id, '2026-01')).map((p) => [p.amount, p.method])).toEqual([[1_000, 'cash'], [2_000, 'card'], [500, 'terminal']])
+    // balans usuldan qat'i nazar kamayadi
+    expect((await svc.waiters.monthly('2026-01')).find((x) => x.staffId === staff.waiter.id)).toMatchObject({ paid: 3_500, balance: 2_500 })
+    // kassa: faqat naqd 1 000
+    const rep = await svc.reports.sales({ from: 0, to: clock.t + 86_400_000 })
+    expect(rep.cashDrawer.waiterPayouts).toBe(1_000)
+  })
 })
 
 describe('xodimlar: ofitsiant maydonlari', () => {

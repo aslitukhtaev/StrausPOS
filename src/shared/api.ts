@@ -91,7 +91,7 @@ export interface PosApi {
     void(sessionId: Id, password: string, reason: string): Promise<void>
     /** Bekor qilingan hisoblar ro'yxati. Ruxsat: history.view */
     voided(range: ReportRange): Promise<VoidedSessionRow[]>
-    /** Bekor qilish parolini almashtirish. Ruxsat: settings.manage */
+    /** Bekor qilish parolini almashtirish. Ruxsat: voidpass.manage (ega va administrator) */
     setVoidPassword(current: string, next: string): Promise<void>
     /**
      * YOPILGAN savdoning to'lov turi/summalarini o'zgartirish (kechagi yoki bugungi). Ruxsat: payment.edit.
@@ -213,7 +213,7 @@ export interface PosApi {
     /** Oy ichida ochilgan smenalar bo'yicha oshxona hisobi (eng yangisi birinchi). Ruxsat: kitchen.view */
     shifts(month: string): Promise<KitchenShiftRow[]>
     /** Smena hisobidan pul berish (smena yopilgan bo'lsa ham). Ruxsat: staff.manage */
-    payout(shiftId: number, amount: number, note: string): Promise<KitchenPayout>
+    payout(shiftId: number, amount: number, note: string, method?: DebtPayMethod): Promise<KitchenPayout>
     payouts(month: string): Promise<KitchenPayout[]>
     /** Oshxona chekini qayta chop etish (sessiyadagi barcha faol oshxona qatorlari) */
     reprint(sessionId: Id): Promise<void>
@@ -273,7 +273,8 @@ export interface PosApi {
     /** Ofitsiantning shu oydagi sessiyalari (tafsilot). Ruxsat: reports.view */
     sessions(staffId: Id, month: string): Promise<WaiterSessionRow[]>
     /** Ofitsiantga pul berildi (oylik hisob-kitob). Ruxsat: staff.manage */
-    payout(staffId: Id, month: string, amount: number, note: string): Promise<WaiterPayout>
+    /** `method` berilmasa — naqd */
+    payout(staffId: Id, month: string, amount: number, note: string, method?: DebtPayMethod): Promise<WaiterPayout>
     /** Ruxsat: reports.view */
     payouts(staffId: Id, month: string): Promise<WaiterPayout[]>
   }

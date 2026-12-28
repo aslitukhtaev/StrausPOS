@@ -437,6 +437,11 @@ export const MIGRATIONS: string[] = [
     SELECT s.id FROM shifts s WHERE s.opened_at <= kitchen_payouts.at AND (s.closed_at IS NULL OR kitchen_payouts.at < s.closed_at) ORDER BY s.id DESC LIMIT 1
   );
   CREATE INDEX idx_kitchen_payouts_shift ON kitchen_payouts(shift_id);
+  `,
+  // v16 — 2.4.3: ofitsiant va oshxonaga pul berish usuli (naqd / Click / terminal); eski to'lovlar naqd. 'voidpass.manage' ruxsati — MIGRATION_DATA[16].
+  `
+  ALTER TABLE waiter_payouts ADD COLUMN method TEXT NOT NULL DEFAULT 'cash';
+  ALTER TABLE kitchen_payouts ADD COLUMN method TEXT NOT NULL DEFAULT 'cash';
   `
 ]
 
@@ -620,6 +625,22 @@ function migrateV13Data(db: MigrationDb): void {
   }
 }
 
+/** v16 ma'lumot qismi (2.4.3): 'voidpass.manage' (bekor qilish parolini o'zgartirish) administratorga beriladi. */
+function migrateV16Data(db: MigrationDb): void {
+  const row = db.all("SELECT value FROM kv WHERE key='settings'")[0]
+  if (!row) return
+  try {
+    const s = JSON.parse(String(row.value)) as Record<string, unknown>
+    const rp = s && typeof s === 'object' ? (s.rolePermissions as Record<string, unknown> | undefined) : undefined
+    const list = rp && typeof rp === 'object' ? rp.admin : undefined
+    if (!rp || !Array.isArray(list)) return
+    if (!list.includes('voidpass.manage')) rp.admin = [...list, 'voidpass.manage']
+    db.run("UPDATE kv SET value=? WHERE key='settings'", [JSON.stringify(s)])
+  } catch {
+    /* buzilgan sozlama — PosService standartga qaytaradi */
+  }
+}
+
 /** Versiya → ma'lumot migratsiyasi (shu versiyaning SQL qismidan keyin bajariladi). */
 export const MIGRATION_DATA: Record<number, (db: MigrationDb) => void> = {
   4: migrateV4Data,
@@ -628,7 +649,8 @@ export const MIGRATION_DATA: Record<number, (db: MigrationDb) => void> = {
   9: migrateV9Data,
   10: migrateV10Data,
   12: migrateV12Data,
-  13: migrateV13Data
+  13: migrateV13Data,
+  16: migrateV16Data
 }
 
 export const SCHEMA_VERSION = MIGRATIONS.length

@@ -464,3 +464,24 @@ describe('oshxona: smena bo\'yicha pul berish', () => {
     expect(pays.filter((p) => p.shiftId === s1)).toHaveLength(1)
   })
 })
+
+describe('oshxona: pul berish usuli', () => {
+  it('usul saqlanadi; kassadagi naqddan faqat naqd ayiriladi; noto‘g‘ri usul rad', async () => {
+    const ctx = await kitchenCtx()
+    const { svc, rooms, k, clock, loginAs } = ctx
+    const v0 = await svc.sessions.open(rooms.s1, 1, 60)
+    await svc.lines.addProduct(v0.session.id, k.osh.id, 2, null) // 80 000
+    await payAll(ctx, v0.session.id)
+    await loginAs('owner')
+    const sid = (await svc.shifts.current())!.shift.id
+    const a = await svc.kitchen.payout(sid, 10_000, '')
+    const b = await svc.kitchen.payout(sid, 20_000, 'Click', 'card')
+    const c = await svc.kitchen.payout(sid, 5_000, '', 'terminal')
+    expect([a.method, b.method, c.method]).toEqual(['cash', 'card', 'terminal'])
+    await expect(svc.kitchen.payout(sid, 1, '', 'debt' as never)).rejects.toThrow("To'lov usuli noto'g'ri")
+    expect((await svc.kitchen.shifts('2026-01'))[0]).toMatchObject({ paid: 35_000, balance: 45_000 })
+    expect((await svc.kitchen.payouts('2026-01')).map((p) => p.method)).toEqual(['cash', 'card', 'terminal'])
+    const rep = await svc.reports.sales({ from: 0, to: clock.t + 86_400_000 })
+    expect(rep.cashDrawer.kitchenPayouts).toBe(10_000)
+  })
+})

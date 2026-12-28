@@ -59,5 +59,7 @@ export const SCREENS: ScreenDef[] = SCREEN_IDS.map((id) => {
 })
 
 export function screenAllowed(def: ScreenDef, can: (p: Permission) => boolean): boolean {
+  // Sozlamalar: to'liq (settings.manage) yoki faqat bekor qilish paroli (voidpass.manage)
+  if (def.id === 'settings') return can('settings.manage') || can('voidpass.manage')
   return !def.permission || can(def.permission)
 }

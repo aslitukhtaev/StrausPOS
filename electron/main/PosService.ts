@@ -160,9 +160,9 @@ interface DebtorRow {
   total: number | null; paid: number | null; n: number | null; last_at: number | null
   deleted_at: number | null; deleted_by: number | null; purged: number
 }
-interface KitchenPayoutRow { id: number; day: string; amount: number; note: string; at: number; by: number; shift_id: number | null }
+interface KitchenPayoutRow { id: number; day: string; amount: number; note: string; at: number; by: number; shift_id: number | null; method: DebtPayMethod }
 interface ReturnRow { id: number; line_id: number; session_id: number; qty: number; reason: string; at: number; by: number }
-interface PayoutRow { id: number; staff_id: number; month: string; amount: number; note: string; at: number; by: number }
+interface PayoutRow { id: number; staff_id: number; month: string; amount: number; note: string; at: number; by: number; method: DebtPayMethod }
 
 const toStaff = (r: StaffRow): Staff => ({
   id: r.id, name: r.name, role: r.role, active: !!r.active, isProvider: !!r.is_provider, isWaiter: !!r.is_waiter, commissionPct: r.commission_pct ?? 0
@@ -215,10 +215,10 @@ const toDebtor = (r: DebtorRow): Debtor => {
   const paid = r.paid ?? 0
   return { id: r.id, name: r.name, phone: r.phone, total, paid, balance: total - paid, debtsCount: r.n ?? 0, lastAt: r.last_at ?? r.created_at }
 }
-const toKitchenPayout = (r: KitchenPayoutRow): KitchenPayout => ({ id: r.id, day: r.day, shiftId: r.shift_id ?? null, amount: r.amount, note: r.note, at: r.at, by: r.by })
+const toKitchenPayout = (r: KitchenPayoutRow): KitchenPayout => ({ id: r.id, day: r.day, shiftId: r.shift_id ?? null, method: r.method ?? 'cash', amount: r.amount, note: r.note, at: r.at, by: r.by })
 const toDebtPayment = (r: DebtPaymentRow): DebtPayment => ({ id: r.id, debtId: r.debt_id, method: r.method, amount: r.amount, at: r.at, by: r.by })
 const toReturn = (r: ReturnRow): ReturnRecord => ({ id: r.id, lineId: r.line_id, sessionId: r.session_id, qty: r.qty, reason: r.reason, at: r.at, by: r.by })
-const toPayout = (r: PayoutRow): WaiterPayout => ({ id: r.id, staffId: r.staff_id, month: r.month, amount: r.amount, note: r.note, at: r.at, by: r.by })
+const toPayout = (r: PayoutRow): WaiterPayout => ({ id: r.id, staffId: r.staff_id, month: r.month, amount: r.amount, note: r.note, at: r.at, by: r.by, method: r.method ?? 'cash' })
 
 // ───────────── Tekshiruv yordamchilari ─────────────
 function isInt(n: unknown): n is number {
@@ -277,6 +277,12 @@ function dayStart(day: unknown): { day: string; from: number } {
 function addDaysMs(ts: number, n: number): number {
   const d = new Date(ts)
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n).getTime()
+}
+/** Ofitsiant/oshxonaga pul berish usuli: berilmasa — naqd */
+function payoutMethod(v: unknown): DebtPayMethod {
+  if (v == null) return 'cash'
+  if (typeof v !== 'string' || !(DEBT_PAY_METHODS as readonly string[]).includes(v)) fail("To'lov usuli noto'g'ri")
+  return v as DebtPayMethod
 }
 const PAY_METHODS: readonly PayMethod[] = ['cash', 'card', 'terminal', 'debt']
 const DEBT_PAY_METHODS: readonly DebtPayMethod[] = ['cash', 'card', 'terminal']
@@ -1348,7 +1354,7 @@ export class PosService implements PosApi {
     },
 
     setVoidPassword: async (current, next) => {
-      this.need('settings.manage')
+      this.need('voidpass.manage')
       this.checkVoidPassword(current)
       if (typeof next !== 'string' || next.length < 1 || next.length > 32) fail("Yangi parol 1 dan 32 belgigacha bo'lishi kerak")
       this.db.tx(() =>
@@ -2407,8 +2413,9 @@ export class PosService implements PosApi {
         })
     },
 
-    payout: async (shiftId, amount, note) => {
+    payout: async (shiftId, amount, note, method) => {
       const me = this.need('staff.manage')
+      const pm = payoutMethod(method)
       if (!isInt(shiftId)) fail('Smena topilmadi')
       const sh = this.db.get<ShiftDbRow>('SELECT * FROM shifts WHERE id=?', [shiftId])
       if (!sh) fail('Smena topilmadi')
@@ -2419,7 +2426,7 @@ export class PosService implements PosApi {
       if (amount > due - given) fail(`Oshxonaning balansi yetarli emas (berilishi mumkin: ${Math.max(0, due - given)} so'm)`)
       const now = this.now()
       const id = this.db.tx(() =>
-        this.db.insert('INSERT INTO kitchen_payouts(day, amount, note, at, by, shift_id) VALUES(?,?,?,?,?,?)', [localDay(now), amount, optText(note, 200), now, me.id, sh.id])
+        this.db.insert('INSERT INTO kitchen_payouts(day, amount, note, at, by, shift_id, method) VALUES(?,?,?,?,?,?,?)', [localDay(now), amount, optText(note, 200), now, me.id, sh.id, pm])
       )
       return toKitchenPayout(this.db.get<KitchenPayoutRow>('SELECT * FROM kitchen_payouts WHERE id=?', [id])!)
     },
@@ -2801,8 +2808,9 @@ export class PosService implements PosApi {
       return out.sort((a, b) => a.closedAt - b.closedAt || a.sessionId - b.sessionId)
     },
 
-    payout: async (staffId, month, amount, note) => {
+    payout: async (staffId, month, amount, note, method) => {
       const me = this.need('staff.manage')
+      const pm = payoutMethod(method)
       const r = monthRange(month)
       if (r.from > this.now()) fail("Kelajak oy uchun pul berib bo'lmaydi")
       const st = isInt(staffId) ? this.staffRow(staffId) : undefined
@@ -2819,8 +2827,8 @@ export class PosService implements PosApi {
       const given = this.db.get<{ a: number | null }>('SELECT SUM(amount) AS a FROM waiter_payouts WHERE staff_id=? AND month=?', [st.id, r.month])?.a ?? 0
       if (amount > earned - given) fail(`Ofitsiantning balansi yetarli emas (berilishi mumkin: ${Math.max(0, earned - given)} so'm)`)
       const id = this.db.tx(() =>
-        this.db.insert('INSERT INTO waiter_payouts(staff_id, month, amount, note, at, by) VALUES(?,?,?,?,?,?)', [
-          st.id, r.month, amount, optText(note, 200), this.now(), me.id
+        this.db.insert('INSERT INTO waiter_payouts(staff_id, month, amount, note, at, by, method) VALUES(?,?,?,?,?,?,?)', [
+          st.id, r.month, amount, optText(note, 200), this.now(), me.id, pm
         ])
       )
       return toPayout(this.db.get<PayoutRow>('SELECT * FROM waiter_payouts WHERE id=?', [id])!)
@@ -3124,8 +3132,9 @@ export class PosService implements PosApi {
     cd.debtCollected = report.debtPayments.cash
     cd.refunds = report.voided.cashRefund
     cd.expenses = sum1('SELECT SUM(amount) AS a FROM expenses WHERE created_at>=? AND created_at<?')
-    cd.waiterPayouts = sum1('SELECT SUM(amount) AS a FROM waiter_payouts WHERE at>=? AND at<?')
-    cd.kitchenPayouts = sum1('SELECT SUM(amount) AS a FROM kitchen_payouts WHERE at>=? AND at<?')
+    // Kassadagi naqddan faqat NAQD berilgan pul ayiriladi (Click/terminal orqali berilgani kassaga tegmaydi)
+    cd.waiterPayouts = sum1("SELECT SUM(amount) AS a FROM waiter_payouts WHERE method='cash' AND at>=? AND at<?")
+    cd.kitchenPayouts = sum1("SELECT SUM(amount) AS a FROM kitchen_payouts WHERE method='cash' AND at>=? AND at<?")
     cd.expected = cd.sales + cd.debtCollected - cd.refunds - cd.expenses - cd.waiterPayouts - cd.kitchenPayouts
     const ret = this.db.get<{ a: number | null }>(
       `SELECT SUM(r.qty * l.unit_price) AS a FROM returns r JOIN order_lines l ON l.id=r.line_id

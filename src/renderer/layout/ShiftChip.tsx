@@ -27,7 +27,7 @@ export function ShiftSummaryView({ row }: { row: ShiftRow }) {
         {items.map(([m, v]) => (<div key={m} data-pay={m} className="pay-line"><span><Icon name={METHOD_ICON[m]} size={16} /> {METHOD_LABEL[m]}</span><b className="num">{formatMoney(v)}</b></div>))}
         {s.discounts > 0 && <div><span>Chegirma ({s.discountCount} ta)</span><b className="num">{formatMoney(s.discounts)}</b></div>}
         {s.expenses > 0 && <div><span>Xarajat</span><b className="num">{formatMoney(s.expenses)}</b></div>}
-        {s.waiterPayouts + s.kitchenPayouts > 0 && <div><span>Ofitsiant/oshxonaga berilgan</span><b className="num">{formatMoney(s.waiterPayouts + s.kitchenPayouts)}</b></div>}
+        {s.waiterPayouts + s.kitchenPayouts > 0 && <div><span>Ofitsiant/oshxonaga berilgan (naqd)</span><b className="num">{formatMoney(s.waiterPayouts + s.kitchenPayouts)}</b></div>}
         {s.debtPaidTotal > 0 && <div><span>Eski qarzlardan to'lovlar</span><b className="num">{formatMoney(s.debtPaidTotal)}</b></div>}
         {s.waiterShare > 0 && <div><span>Ofitsiantlar ulushi (xarajat)</span><b className="num">{formatMoney(s.waiterShare)}</b></div>}
         {s.kitchenShare > 0 && <div><span>Oshxona ulushi (xarajat)</span><b className="num">{formatMoney(s.kitchenShare)}</b></div>}

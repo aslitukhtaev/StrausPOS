@@ -4,15 +4,17 @@
  * Hisob backendda (`waiters.monthly/sessions/payouts`); UI faqat ko'rsatadi.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { WaiterMonthRow, WaiterPayout, WaiterSessionRow } from '@shared/types'
+import type { DebtPayMethod, WaiterMonthRow, WaiterPayout, WaiterSessionRow } from '@shared/types'
 import { api } from '../../api'
 import { useApp } from '../../store/app'
 import { useCan } from '../../store/auth'
 import { useNav } from '../../store/nav'
 import {
   Avatar, Badge, Button, Card, EmptyState, Field, Icon, IconButton, Input, Modal, Money, MoneyInput, PageHeader, Spinner,
-  confirmDialog, cx, formatDateTime, formatMoney, getNow, MONTHS, toast
+  Segmented, confirmDialog, cx, formatDateTime, formatMoney, getNow, MONTHS, toast
 } from '../../ui'
+import { DEBT_PAY_OPTIONS } from '../checkout/methods'
+import { MethodBadge } from '../checkout/MethodBadge'
 import './waiters.css'
 
 const NOTE = 'Haq ofitsiant o\'zi olib borgan bar va oshxona mahsulotlaridan; xizmatlar va xona vaqti kirmaydi'
@@ -392,6 +394,7 @@ function DetailDialog({ row, month, canPay, onClose, onPay }: {
                       <li key={p.id} className="wt-payout">
                         <div className="wt-payout__main">
                           <span className="num">{formatDateTime(p.at)}</span>
+                          <MethodBadge method={p.method} size="sm" />
                           {p.note && <span className="wt-payout__note">{p.note}</span>}
                         </div>
                         <Money value={p.amount} size="md" />
@@ -413,6 +416,7 @@ function PayoutDialog({ row, month, onClose, onDone }: { row: WaiterMonthRow; mo
   const rest = Math.max(0, row.balance)
   const [amount, setAmount] = useState(rest)
   const [note, setNote] = useState('')
+  const [method, setMethod] = useState<DebtPayMethod>('cash')
   const [busy, setBusy] = useState(false)
 
   const submit = async () => {
@@ -421,7 +425,7 @@ function PayoutDialog({ row, month, onClose, onDone }: { row: WaiterMonthRow; mo
     if (amount > rest) return toast.warning("Balans yetarli emas: ko'pi bilan " + formatMoney(rest) + " so'm berish mumkin")
     setBusy(true)
     try {
-      await api.waiters.payout(row.staffId, month, amount, note.trim())
+      await api.waiters.payout(row.staffId, month, amount, note.trim(), method)
       toast.success(row.name + 'ga ' + formatMoney(amount) + " so'm berildi")
       onDone()
     } catch (e) {
@@ -472,7 +476,10 @@ function PayoutDialog({ row, month, onClose, onDone }: { row: WaiterMonthRow; mo
             ))}
           </div>
         )}
-        <Field label="Izoh" hint="Ixtiyoriy, masalan: avans, naqd">
+        <Field as="div" label="Qanday beriladi">
+          <Segmented block size="lg" value={method} onChange={(v) => setMethod(v as DebtPayMethod)} options={DEBT_PAY_OPTIONS} data-testid="wt-pay-method" />
+        </Field>
+        <Field label="Izoh" hint="Ixtiyoriy, masalan: avans">
           <Input value={note} maxLength={200} placeholder="Izoh" onChange={(e) => setNote(e.target.value)} />
         </Field>
       </div>

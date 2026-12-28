@@ -1,5 +1,5 @@
 /**
- * Sozlamalar ekrani (faqat `settings.manage`): chapda bo'limlar, o'ngda forma.
+ * Sozlamalar ekrani (`settings.manage`; faqat `voidpass.manage` bo'lsa — faqat bekor qilish paroli): chapda bo'limlar, o'ngda forma.
  * Har bir bo'lim o'z "Saqlash" tugmasiga ega; `settings.save` butun AppSettings ni oladi —
  * shuning uchun bo'lim faqat o'z qismini almashtirib, oxirgi saqlangan nusxa ustiga yozadi.
  */
@@ -11,7 +11,7 @@ import { useApp } from '@/store/app'
 import { useCan } from '@/store/auth'
 import { RoomsSection } from './RoomsSection'
 import { ReceiptSection } from './ReceiptSection'
-import { SecuritySection } from './SecuritySection'
+import { SecuritySection, VoidPasswordOnly } from './SecuritySection'
 import { BillingSection } from './BillingSection'
 import { AppearanceSection } from './AppearanceSection'
 import { BackupSection } from './BackupSection'
@@ -55,7 +55,10 @@ function readTab(): SectionId {
 }
 
 export default function SettingsScreen() {
-  const allowed = useCan('settings.manage')
+  const fullAccess = useCan('settings.manage')
+  // Faqat parolni o'zgartira oladigan xodim (administrator): boshqa bo'limlar ko'rinmaydi
+  const passOnly = !fullAccess && useCan('voidpass.manage')
+  const allowed = fullAccess || passOnly
   const [tabState, setTab] = useState<SectionId>(readTab)
   // Terminalda Tarmoq/Zaxira/Litsenziya/Oshxona (printer asosiyda) yashirin; "Chek"dagi printer — terminalning o'z printeri
   const isTerminal = useApp((s) => s.mode === 'terminal')
@@ -125,6 +128,14 @@ export default function SettingsScreen() {
 
   if (!allowed) {
     return <EmptyState size="lg" icon="lock" title="Ruxsat yo'q" description="Sozlamalarni faqat ega o'zgartira oladi." />
+  }
+  if (passOnly) {
+    return (
+      <div className="set-root">
+        <PageHeader title="Sozlamalar" icon="settings" subtitle="Bekor qilish parolini o'zgartirish" />
+        <div className="set-main"><VoidPasswordOnly onDirty={onDirty} /></div>
+      </div>
+    )
   }
 
   let body

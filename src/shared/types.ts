@@ -40,6 +40,7 @@ export type Permission =
   | 'settings.manage' // xonalar, narxlar, mahsulotlar, chek, parol
   | 'staff.manage'
   | 'backup.manage'
+  | 'voidpass.manage' // Hisobni bekor qilish parolini o'zgartirish (Sozlamalarning faqat shu qismi)
   | 'expense.manage' // xarajat qo'shish/o'zgartirish/o'chirish
   | 'expense.view' // Xarajatlar bo'limini ko'rish
   | 'profit.view' // Sof foyda bo'limini ko'rish
@@ -503,6 +504,8 @@ export interface WaiterMonthRow {
 export interface WaiterPayout {
   id: Id
   staffId: Id
+  /** Qanday berilgan: naqd / Click / terminal */
+  method: DebtPayMethod
   /** 'YYYY-MM' */
   month: string
   amount: number
@@ -706,6 +709,8 @@ export interface KitchenSaleRow {
 export interface KitchenPayout {
   id: Id
   day: string
+  /** Qanday berilgan: naqd / Click / terminal (kassadagi naqd faqat 'cash' ni ayiradi) */
+  method: DebtPayMethod
   /** Qaysi smena hisobidan berilgan (eski yozuvlarda vaqt mos smena topilmasa null) */
   shiftId: Id | null
   amount: number

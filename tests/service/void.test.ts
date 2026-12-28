@@ -80,6 +80,18 @@ describe('yopilgan hisobni bekor qilish (parol bilan)', () => {
     await expect(svc.sessions.void(sessionId, 'yangi', '')).rejects.toThrow()
   })
 
+  it('parolni faqat ega va administrator almashtiradi (Sozlamalarsiz); kassir va ofitsiant — yo‘q', async () => {
+    const { svc, loginAs } = await paidSession('cash')
+    await loginAs('admin')
+    await svc.sessions.setVoidPassword('2', 'menejer')
+    await loginAs('owner')
+    await svc.sessions.setVoidPassword('menejer', 'ega')
+    for (const who of ['cashier', 'waiter'] as const) {
+      await loginAs(who)
+      await expect(svc.sessions.setVoidPassword('ega', 'x')).rejects.toThrow("Bu amal uchun ruxsatingiz yo'q")
+    }
+  })
+
   it('hisobot: kassadagi naqd, eski qarzlardan kirim (qarz sanasi bilan), bekor qilingan hisoblar', async () => {
     const { svc, rooms, clock, loginAs } = await setup()
     // 1) 15-yanvar: 90 000 qarzga yoziladi

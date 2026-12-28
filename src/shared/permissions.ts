@@ -4,7 +4,7 @@ export const ALL_PERMISSIONS: Permission[] = [
   'session.open', 'session.manage', 'line.add', 'session.pay', 'line.return', 'bar.sale',
   'discount.apply', 'debt.view', 'debt.manage', 'debt.add', 'debt.delete', 'payment.edit', 'stock.manage', 'reports.view', 'expense.view', 'expense.manage',
   'profit.view', 'history.view', 'kitchen.view', 'waiters.view',
-  'settings.manage', 'staff.manage', 'backup.manage'
+  'settings.manage', 'staff.manage', 'backup.manage', 'voidpass.manage'
 ]
 
 /** Standart ruxsatlar (ega Sozlamalarda o'zgartirmaguncha). Ega — doim ALL_PERMISSIONS */
@@ -53,6 +53,7 @@ export const PERMISSION_CATALOG: PermissionInfo[] = [
   { perm: 'profit.view', group: 'Moliya', label: "Sof foydani ko'rish", description: 'Sof foyda hisoboti' },
   { perm: 'staff.manage', group: 'Boshqaruv', label: 'Xodimlar', description: "Xodim qo'shish, PIN, ofitsiantlar va oshxonaga pul berish" },
   { perm: 'settings.manage', group: 'Boshqaruv', label: 'Sozlamalar', description: "Xonalar, chek, hisob-kitob, tarmoq, rollar ruxsatlari" },
+  { perm: 'voidpass.manage', group: 'Boshqaruv', label: "Bekor qilish paroli", description: "Hisobni bekor qilish va probniy chekdan keyin qaytarish parolini o'zgartirish (Sozlamalarda faqat shu qism ko'rinadi)" },
   { perm: 'backup.manage', group: 'Boshqaruv', label: 'Zaxira nusxa', description: "Zaxira olish va tiklash, ma'lumotlarni tozalash" }
 ]
 

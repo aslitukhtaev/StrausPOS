@@ -5,7 +5,7 @@
  * Hisob backendda; UI faqat ko'rsatadi.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { KitchenPayout, KitchenShiftRow } from '@shared/types'
+import type { DebtPayMethod, KitchenPayout, KitchenShiftRow } from '@shared/types'
 import { api } from '@/api'
 import { useApp } from '@/store/app'
 import { useCan } from '@/store/auth'
@@ -13,6 +13,8 @@ import {
   Badge, Button, Card, EmptyState, Field, Icon, IconButton, Input, Modal, Money, MoneyInput, PageHeader, Segmented, Spinner,
   confirmDialog, cx, formatClock, formatDateTime, formatMoney, getNow, MONTHS, WEEKDAYS, toast
 } from '@/ui'
+import { DEBT_PAY_OPTIONS } from '../checkout/methods'
+import { MethodBadge } from '../checkout/MethodBadge'
 import { RangeReport } from './RangeReport'
 import { KitchenHistory } from './KitchenHistory'
 import './kitchen.css'
@@ -393,6 +395,7 @@ function ShiftDialog({ row, canPay, onClose, onPay }: { row: KitchenShiftRow; ca
                 <li key={p.id} className="kt-payout">
                   <div className="kt-payout__main">
                     <span className="num">{formatDateTime(p.at)}</span>
+                    <MethodBadge method={p.method} size="sm" />
                     {p.note && <span className="kt-payout__note">{p.note}</span>}
                   </div>
                   <Money value={p.amount} size="md" />
@@ -411,6 +414,7 @@ function PayoutDialog({ row, onClose, onDone }: { row: KitchenShiftRow; onClose:
   const rest = Math.max(0, row.balance)
   const [amount, setAmount] = useState(rest)
   const [note, setNote] = useState('')
+  const [method, setMethod] = useState<DebtPayMethod>('cash')
   const [busy, setBusy] = useState(false)
 
   const submit = async () => {
@@ -419,7 +423,7 @@ function PayoutDialog({ row, onClose, onDone }: { row: KitchenShiftRow; onClose:
     if (amount > rest) return toast.warning("Balans yetarli emas: ko'pi bilan " + formatMoney(rest) + " so'm berish mumkin")
     setBusy(true)
     try {
-      await api.kitchen.payout(row.shiftId, amount, note.trim())
+      await api.kitchen.payout(row.shiftId, amount, note.trim(), method)
       toast.success('Oshxonaga ' + formatMoney(amount) + " so'm berildi", { description: shiftLabel(row) + ' · ' + formatClock(getNow()) })
       onDone()
     } catch (e) {
@@ -472,7 +476,10 @@ function PayoutDialog({ row, onClose, onDone }: { row: KitchenShiftRow; onClose:
             ))}
           </div>
         )}
-        <Field label="Izoh" hint="Ixtiyoriy, masalan: oshpazga naqd">
+        <Field as="div" label="Qanday beriladi">
+          <Segmented block size="lg" value={method} onChange={(v) => setMethod(v as DebtPayMethod)} options={DEBT_PAY_OPTIONS} data-testid="kt-pay-method" />
+        </Field>
+        <Field label="Izoh" hint="Ixtiyoriy, masalan: oshpazga">
           <Input value={note} maxLength={200} placeholder="Izoh" onChange={(e) => setNote(e.target.value)} />
         </Field>
       </div>

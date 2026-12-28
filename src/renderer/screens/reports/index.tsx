@@ -485,8 +485,8 @@ function CashDrawer({ s }: { s: SalesReport }) {
     { label: "Eski qarzlardan naqd kirim", value: c.debtCollected, sign: '+' },
     { label: 'Bekor qilingan hisoblar (qaytarilgan naqd)', value: c.refunds, sign: '−' },
     { label: 'Xarajatlar', value: c.expenses, sign: '−' },
-    { label: 'Ofitsiantlarga berilgan', value: c.waiterPayouts, sign: '−' },
-    { label: 'Oshxonaga berilgan', value: c.kitchenPayouts, sign: '−' }
+    { label: 'Ofitsiantlarga berilgan (naqd)', value: c.waiterPayouts, sign: '−' },
+    { label: 'Oshxonaga berilgan (naqd)', value: c.kitchenPayouts, sign: '−' }
   ]
   return (
     <Card tone="accent" padding="lg" className="rep-cash" data-testid="rep-cash">

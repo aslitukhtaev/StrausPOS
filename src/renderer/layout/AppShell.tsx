@@ -144,7 +144,7 @@ export function AppShell() {
             </Button>
           </div>
         ) : (
-          <div className="side__foot">v2.4.2 · offline</div>
+          <div className="side__foot">v2.4.3 · offline</div>
         )}
       </aside>
 
